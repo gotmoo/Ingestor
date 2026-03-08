@@ -1,0 +1,89 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net10.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <PluginsRoot>..\Plugins\</PluginsRoot>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Ingestor.Abstractions\Ingestor.Abstractions.csproj" />
+        <ProjectReference Include="..\Ingestor.Core\Ingestor.Core.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.Data.SqlClient" Version="5.2.3" />
+        <PackageReference Include="Microsoft.Extensions.Configuration" Version="10.0.3" />
+        <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.3" />
+        <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="10.0.3" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <None Update="appsettings.json">
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+            <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        </None>
+        <None Update="secrets.json">
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+            <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        </None>
+        <None Update="DataSources\*.json">
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+            <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        </None>
+        <None Update="DataSources\JsonFile.json">
+          <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+          <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        </None>
+    </ItemGroup>
+
+    <ItemGroup>
+        <PluginProject Include="$(PluginsRoot)**\Ingestor.Plugin.*.csproj" />
+    </ItemGroup>
+
+    <Target Name="BuildPlugins" BeforeTargets="Build">
+        <Message Text="Building plugin projects: @(PluginProject)" Importance="High" Condition="'@(PluginProject)' != ''" />
+        <MSBuild
+                Projects="@(PluginProject)"
+                Targets="Build"
+                Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework)" />
+    </Target>
+
+    <Target Name="CopyPluginsToOutput" AfterTargets="Build">
+        <ItemGroup>
+            <BuiltPluginDll Include="$(PluginsRoot)**\bin\$(Configuration)\$(TargetFramework)\*.dll" />
+            <BuiltPluginPdb Include="$(PluginsRoot)**\bin\$(Configuration)\$(TargetFramework)\*.pdb" />
+            <BuiltPluginDeps Include="$(PluginsRoot)**\bin\$(Configuration)\$(TargetFramework)\*.deps.json" />
+        </ItemGroup>
+
+        <MakeDir Directories="$(OutputPath)Plugins" />
+
+        <Copy
+                SourceFiles="@(BuiltPluginDll)"
+                DestinationFolder="$(OutputPath)Plugins\%(RecursiveDir)"
+                SkipUnchangedFiles="true" />
+
+        <Copy
+                SourceFiles="@(BuiltPluginPdb)"
+                DestinationFolder="$(OutputPath)Plugins\%(RecursiveDir)"
+                SkipUnchangedFiles="true"
+                Condition="'@(BuiltPluginPdb)' != ''" />
+
+        <Copy
+                SourceFiles="@(BuiltPluginDeps)"
+                DestinationFolder="$(OutputPath)Plugins\%(RecursiveDir)"
+                SkipUnchangedFiles="true"
+                Condition="'@(BuiltPluginDeps)' != ''" />
+    </Target>
+
+    <Target Name="PublishPlugins" BeforeTargets="Publish">
+        <Message Text="Publishing plugin projects: @(PluginProject)" Importance="High" Condition="'@(PluginProject)' != ''" />
+        <MSBuild
+                Projects="@(PluginProject)"
+                Targets="Publish"
+                Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework);PublishDir=$(PublishDir)Plugins\%(Filename)\" />
+    </Target>
+
+</Project>

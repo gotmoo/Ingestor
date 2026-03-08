@@ -1,0 +1,161 @@
+{
+  "Name": "CrowdStrike",
+  "Enabled": true,
+  
+  "Api": {
+    "BaseUrl": "https://api.us-2.crowdstrike.com",
+    "AuthType": "OAuth2",
+    "SecretReferences": {
+      "ClientId": {
+        "Provider": "JsonFile",
+        "SourceName": "CrowdStrike",
+        "SecretName": "ClientId"
+      },
+      "ClientSecret": {
+        "Provider": "JsonFile",
+        "SourceName": "CrowdStrike",
+        "SecretName": "ClientSecret"
+      }
+    },
+    "ApiParameters":{
+      "DeviceQuery": "product_type_desc:'Workstation'"
+    },
+    "Proxy": {
+      "Enabled": false,
+      "Url": "http://zproxy/wpad-zscaler.dat",
+      "UseDefaultCredentials": true
+    },
+    "TimeoutSeconds": 120,
+    "MaxRetries": 3
+  },
+  "Processing": {
+    "ChunkSize": 5000,
+    "FieldTransforms": {
+      "groups": {
+        "Type": "JsonJoin",
+        "Delimiter": ";"
+      },
+      "meta": {
+        "Type": "JsonPropertyPick",
+        "Delimiter": ";",
+        "Properties": [
+          "version_string"
+        ]
+      },
+      "tags": {
+        "Type": "JsonJoin",
+        "Delimiter": ";"
+      },
+      "policies": {
+        "Type": "JsonPropertyPick",
+        "Delimiter": ";",
+        "Properties": [
+          "policy_type",
+          "applied",
+          "assigned_date",
+          "applied_date"
+        ]
+      },
+      "device_policies": {
+        "Type": "JsonPropertyPick",
+        "Delimiter": ";",
+        "Properties": [
+          "policy_type",
+          "applied",
+          "assigned_date",
+          "applied_date"
+        ]
+      },
+      "ou": {
+        "Type": "JsonReverseJoin",
+        "Delimiter": "/"
+      }
+    },
+    "TypeHints": {
+      "device_id": "VARCHAR(100)",
+      "cid": "VARCHAR(100)",
+      "hostname": "VARCHAR(255)",
+      "external_ip": "VARCHAR(50)",
+      "local_ip": "VARCHAR(50)",
+      "mac_address": "VARCHAR(50)",
+      "first_seen": "DATETIME2",
+      "last_seen": "DATETIME2",
+      "last_login_timestamp": "DATETIME2",
+      "modified_timestamp": "DATETIME2"
+    }
+  },
+  "Sql": {
+    "IngestionTable": "X.CrowdStrikeData",
+    "StagingTable": "ComplianceCrowdStrikeDeviceData_loader",
+    "FinalTable": "ComplianceCrowdStrikeDeviceData",
+    "MergeStoredProcedure": "Merge_ComplianceCrowdStrikeDeviceData",
+    "TruncateIngestion": true,
+    "TruncateStaging": true,
+    "RecreateIngestionTable": false,
+    "ColumnMapping": {
+      "device_id": "DeviceId",
+      "cid": "Cid",
+      "agent_load_flags": "AgentLoadFlags",
+      "agent_local_time": "AgentLocalTime",
+      "agent_version": "AgentVersion",
+      "bios_manufacturer": "BiosManufacturer",
+      "bios_version": "BiosVersion",
+      "build_number": "BuildNumber",
+      "config_id_base": "ConfigIdBase",
+      "config_id_build": "ConfigIdBuild",
+      "config_id_platform": "ConfigIdPlatform",
+      "cpu_signature": "CpuSignature",
+      "cpu_vendor": "CpuVendor",
+      "external_ip": "ExternalIp",
+      "mac_address": "MacAddress",
+      "hostname": "Hostname",
+      "first_seen": "FirstSeen",
+      "last_login_timestamp": "LastLoginTimestamp",
+      "last_login_user": "LastLoginUser",
+      "last_login_user_sid": "LastLoginUserSid",
+      "last_seen": "LastSeen",
+      "local_ip": "LocalIp",
+      "machine_domain": "MachineDomain",
+      "major_version": "MajorVersion",
+      "minor_version": "MinorVersion",
+      "os_version": "OsVersion",
+      "os_build": "OsBuild",
+      "ou": "Ou",
+      "platform_id": "PlatformId",
+      "platform_name": "PlatformName",
+      "policies": "Policies",
+      "reduced_functionality_mode": "ReducedFunctionalityMode",
+      "device_policies": "DevicePolicies",
+      "groups": "Groups",
+      "group_hash": "GroupHash",
+      "product_type": "ProductType",
+      "product_type_desc": "ProductTypeDesc",
+      "provision_status": "ProvisionStatus",
+      "serial_number": "SerialNumber",
+      "service_pack_minor": "ServicePackMinor",
+      "pointer_size": "PointerSize",
+      "site_name": "SiteName",
+      "status": "Status",
+      "system_manufacturer": "SystemManufacturer",
+      "system_product_name": "SystemProductName",
+      "tags": "Tags",
+      "modified_timestamp": "ModifiedTimestamp",
+      "meta": "Meta",
+      "kernel_version": "KernelVersion",
+      "os_product_name": "OsProductName",
+      "chassis_type": "ChassisType",
+      "chassis_type_desc": "ChassisTypeDesc",
+      "last_reboot": "LastReboot",
+      "connection_ip": "ConnectionIp",
+      "default_gateway_ip": "DefaultGatewayIp",
+      "connection_mac_address": "ConnectionMacAddress"
+    }
+  },
+  "Notifications": {
+    "EmailOnTruncation": false,
+    "EmailOnError": false,
+    "Recipients": [
+      "data-team@yourcompany.com"
+    ]
+  }
+}
