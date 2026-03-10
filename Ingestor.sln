@@ -25,6 +25,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Ingestor.Plugin.CrowdStrike
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Ingestor.Plugin.JsonFile", "src\Plugins\Ingestor.Plugin.JsonFile\Ingestor.Plugin.JsonFile.csproj", "{766EA633-63E0-4D54-9075-3F28E71C09F9}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Ingestor.Plugin.AdUser", "src\Plugins\Ingestor.Plugin.AdUser\Ingestor.Plugin.AdUser.csproj", "{04449A63-CE43-4B49-B584-C31A458712BE}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -59,6 +61,10 @@ Global
 		{766EA633-63E0-4D54-9075-3F28E71C09F9}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{766EA633-63E0-4D54-9075-3F28E71C09F9}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{766EA633-63E0-4D54-9075-3F28E71C09F9}.Release|Any CPU.Build.0 = Release|Any CPU
+		{04449A63-CE43-4B49-B584-C31A458712BE}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{04449A63-CE43-4B49-B584-C31A458712BE}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{04449A63-CE43-4B49-B584-C31A458712BE}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{04449A63-CE43-4B49-B584-C31A458712BE}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{502DA188-26A9-486F-9719-95F268566895} = {8E4C4394-142A-42B5-8A85-2556C49FE56E}
@@ -68,5 +74,6 @@ Global
 		{766A8281-CDC6-47A0-805B-E16A43C5D2B8} = {598E520A-2258-4059-811A-B5272DC1C8FE}
 		{3F88B2EA-A834-4EB3-98C1-5CE3B09F4875} = {598E520A-2258-4059-811A-B5272DC1C8FE}
 		{766EA633-63E0-4D54-9075-3F28E71C09F9} = {598E520A-2258-4059-811A-B5272DC1C8FE}
+		{04449A63-CE43-4B49-B584-C31A458712BE} = {598E520A-2258-4059-811A-B5272DC1C8FE}
 	EndGlobalSection
 EndGlobal
