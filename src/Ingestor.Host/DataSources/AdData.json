@@ -31,7 +31,7 @@
         "LdapPort": 389,
         "LdapProtocol": "LDAP",
         "IgnoreCertificateValidationErrors": true,
-        "Authentication": "ExplicitUser",
+        "Authentication": "DefaultCredentials",
         "SecretReferences": {
           "UserName": {
             "Provider": "JsonFile",

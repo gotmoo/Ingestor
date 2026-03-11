@@ -31,7 +31,7 @@ internal sealed class AdPluginOptions
             throw new InvalidOperationException("PluginConfiguration must be a JSON object.");
         }
 
-        var options = JsonSerializer.Deserialize<AdPluginOptions>(
+        var options = JsonSerializer.Deserialize<AdPluginOptionsDto>(
             config.PluginConfiguration.GetRawText(),
             CreateSerializerOptions())
             ?? throw new InvalidOperationException("PluginConfiguration could not be deserialized.");
@@ -39,7 +39,7 @@ internal sealed class AdPluginOptions
         return Normalize(options);
     }
 
-    private static AdPluginOptions Normalize(AdPluginOptions options)
+    private static AdPluginOptions Normalize(AdPluginOptionsDto options)
     {
         return new AdPluginOptions
         {
@@ -49,7 +49,7 @@ internal sealed class AdPluginOptions
         };
     }
 
-    private static AdCollectorConfig NormalizeCollector(AdCollectorConfig collector)
+    private static AdCollectorConfig NormalizeCollector(AdCollectorConfigDto collector)
     {
         return new AdCollectorConfig
         {
@@ -61,11 +61,56 @@ internal sealed class AdPluginOptions
             TruncateIngestion = collector.TruncateIngestion,
             TruncateStaging = collector.TruncateStaging,
             RecreateIngestionTable = collector.RecreateIngestionTable,
-            DefaultProperties = ToCaseInsensitiveDictionary(collector.DefaultProperties),
+            DefaultProperties = ToPropertyDefinitionDictionary(collector.DefaultProperties),
             CalculatedProperties = ToCaseInsensitiveDictionary(collector.CalculatedProperties),
             StagingProjection = ToCaseInsensitiveDictionary(collector.StagingProjection),
-            DomainOverrides = ToCaseInsensitiveDictionary(collector.DomainOverrides)
+            DomainOverrides = ToDomainOverrideDictionary(collector.DomainOverrides)
         };
+    }
+
+    private static Dictionary<string, AdPropertyDefinition> ToPropertyDefinitionDictionary(
+        IDictionary<string, string>? source)
+    {
+        var result = new Dictionary<string, AdPropertyDefinition>(StringComparer.OrdinalIgnoreCase);
+
+        if (source is null)
+            return result;
+
+        foreach (var pair in source)
+        {
+            if (string.IsNullOrWhiteSpace(pair.Key))
+                continue;
+
+            result[pair.Key] = new AdPropertyDefinition
+            {
+                Name = pair.Key,
+                TypeName = string.IsNullOrWhiteSpace(pair.Value) ? "string" : pair.Value
+            };
+        }
+
+        return result;
+    }
+
+    private static Dictionary<string, AdDomainOverrideConfig> ToDomainOverrideDictionary(
+        IDictionary<string, AdDomainOverrideConfigDto>? source)
+    {
+        var result = new Dictionary<string, AdDomainOverrideConfig>(StringComparer.OrdinalIgnoreCase);
+
+        if (source is null)
+            return result;
+
+        foreach (var pair in source)
+        {
+            if (string.IsNullOrWhiteSpace(pair.Key))
+                continue;
+
+            result[pair.Key] = new AdDomainOverrideConfig
+            {
+                DomainProperties = ToPropertyDefinitionDictionary(pair.Value?.DomainProperties)
+            };
+        }
+
+        return result;
     }
 
     private static Dictionary<string, TValue> ToCaseInsensitiveDictionary<TValue>(IDictionary<string, TValue>? source)
@@ -128,5 +173,44 @@ internal sealed class AdCalculatedPropertyDefinition
 internal sealed class AdDomainOverrideConfig
 {
     public Dictionary<string, AdPropertyDefinition> DomainProperties { get; init; } =
+        new(StringComparer.OrdinalIgnoreCase);
+}
+
+internal sealed class AdPluginOptionsDto
+{
+    public List<AdDomainConfig> Domains { get; init; } = [];
+    public AdCollectorConfigDto? AdUser { get; init; }
+    public AdCollectorConfigDto? AdComputer { get; init; }
+}
+
+internal sealed class AdCollectorConfigDto
+{
+    public Dictionary<string, string> DomainIngestionTable { get; init; } =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    public string LdapFilter { get; init; } = string.Empty;
+    public string StagingTable { get; init; } = string.Empty;
+    public string FinalTable { get; init; } = string.Empty;
+    public string MergeProcedure { get; init; } = string.Empty;
+    public bool TruncateIngestion { get; init; }
+    public bool TruncateStaging { get; init; }
+    public bool RecreateIngestionTable { get; init; }
+
+    public Dictionary<string, string> DefaultProperties { get; init; } =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    public Dictionary<string, AdCalculatedPropertyDefinition> CalculatedProperties { get; init; } =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    public Dictionary<string, string> StagingProjection { get; init; } =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    public Dictionary<string, AdDomainOverrideConfigDto> DomainOverrides { get; init; } =
+        new(StringComparer.OrdinalIgnoreCase);
+}
+
+internal sealed class AdDomainOverrideConfigDto
+{
+    public Dictionary<string, string> DomainProperties { get; init; } =
         new(StringComparer.OrdinalIgnoreCase);
 }

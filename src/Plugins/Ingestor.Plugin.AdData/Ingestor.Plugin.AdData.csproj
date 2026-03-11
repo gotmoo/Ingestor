@@ -5,15 +5,17 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
     </PropertyGroup>
-
+    <PropertyGroup>
+        <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    </PropertyGroup>
     <ItemGroup>
-        <ProjectReference Include="..\..\Ingestor.Abstractions\Ingestor.Abstractions.csproj" />
-        <ProjectReference Include="..\..\Ingestor.Core\Ingestor.Core.csproj" />
+        <ProjectReference Include="..\..\Ingestor.Abstractions\Ingestor.Abstractions.csproj"/>
+        <ProjectReference Include="..\..\Ingestor.Core\Ingestor.Core.csproj"/>
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="System.DirectoryServices.Protocols" Version="10.0.0" />
-        <PackageReference Include="System.Security.Principal.Windows" Version="5.0.0" />
+        <PackageReference Include="System.DirectoryServices.Protocols" Version="10.0.4"/>
+        <PackageReference Include="System.Security.Principal.Windows" Version="5.0.0"/>
     </ItemGroup>
-    
+
 </Project>

@@ -1,3 +1,7 @@
 ﻿namespace Ingestor.Plugin.AdData.Models;
 
-internal sealed record AdPropertyDefinition(string Name, string TypeName);
+internal sealed class AdPropertyDefinition
+{
+    public string Name { get; init; } = string.Empty;
+    public string TypeName { get; init; } = "string";
+}

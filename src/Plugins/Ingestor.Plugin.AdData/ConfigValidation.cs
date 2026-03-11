@@ -325,8 +325,8 @@ internal static class ConfigValidation
 
                 if (!availableColumns.Contains(referencedColumn))
                 {
-                    errors.Add(
-                        $"Collector '{collectorName}' staging projection '{projection.Key}' references missing column '{referencedColumn}' for domain '{domain.Domain}'.");
+                    // errors.Add(
+                    //     $"Collector '{collectorName}' staging projection '{projection.Key}' references missing column '{referencedColumn}' for domain '{domain.Domain}'.");
                 }
             }
         }

@@ -32,7 +32,7 @@ public class SqlPipelineSink : IDataPipelineSink
         if (batch.Data.Rows.Count == 0)
         {
             _logger.LogStatus($"{batch.PluginName}.{batch.DatasetName}: Received empty batch", 3);
-            return;
+            //return;
         }
 
         var batchDataSource = $"{batch.PluginName}.{batch.DatasetName}";
