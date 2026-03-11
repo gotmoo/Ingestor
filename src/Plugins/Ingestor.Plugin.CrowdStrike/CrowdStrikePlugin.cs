@@ -38,6 +38,99 @@ public class CrowdStrikePlugin : BaseDataSource
     private DateTime _tokenExpiration;
     // private readonly ApiConfig _apiConfig;
 
+        public override Task<PluginPreparationResult> PrepareAsync(
+        DataSourceConfig config,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var result = new PluginPreparationResult();
+
+        if (string.IsNullOrWhiteSpace(config.Api.BaseUrl))
+        {
+            result.Messages.Add(new PluginValidationMessage
+            {
+                Severity = PluginValidationSeverity.Error,
+                Code = "MISSING_BASE_URL",
+                Message = $"{Name}: Api.BaseUrl is required.",
+                Path = "Api.BaseUrl"
+            });
+        }
+
+        if (!config.Api.ApiParameters.TryGetValue("DeviceQuery", out var deviceQuery) ||
+            string.IsNullOrWhiteSpace(deviceQuery))
+        {
+            result.Messages.Add(new PluginValidationMessage
+            {
+                Severity = PluginValidationSeverity.Error,
+                Code = "MISSING_DEVICE_QUERY",
+                Message = $"{Name}: Api.ApiParameters['DeviceQuery'] is required.",
+                Path = "Api.ApiParameters.DeviceQuery"
+            });
+        }
+
+        if (!config.Api.SecretReferences.TryGetValue("ClientId", out var clientIdReference))
+        {
+            result.Messages.Add(new PluginValidationMessage
+            {
+                Severity = PluginValidationSeverity.Error,
+                Code = "MISSING_CLIENT_ID_REFERENCE",
+                Message = $"{Name}: Api.SecretReferences['ClientId'] is required.",
+                Path = "Api.SecretReferences.ClientId"
+            });
+        }
+        else
+        {
+            result.RequiredSecrets.Add(new RuntimeSecretRequirement
+            {
+                RuntimeKey = BuildApiRuntimeSecretKey("ClientId"),
+                Required = true,
+                Description = "CrowdStrike API client id.",
+                Reference = clientIdReference
+            });
+        }
+
+        if (!config.Api.SecretReferences.TryGetValue("ClientSecret", out var clientSecretReference))
+        {
+            result.Messages.Add(new PluginValidationMessage
+            {
+                Severity = PluginValidationSeverity.Error,
+                Code = "MISSING_CLIENT_SECRET_REFERENCE",
+                Message = $"{Name}: Api.SecretReferences['ClientSecret'] is required.",
+                Path = "Api.SecretReferences.ClientSecret"
+            });
+        }
+        else
+        {
+            result.RequiredSecrets.Add(new RuntimeSecretRequirement
+            {
+                RuntimeKey = BuildApiRuntimeSecretKey("ClientSecret"),
+                Required = true,
+                Description = "CrowdStrike API client secret.",
+                Reference = clientSecretReference
+            });
+        }
+
+        if (!result.HasErrors)
+        {
+            result.Messages.Add(new PluginValidationMessage
+            {
+                Severity = PluginValidationSeverity.Info,
+                Code = "CONFIG_VALID",
+                Message = $"{Name}: Configuration prepared successfully."
+            });
+        }
+
+        return Task.FromResult(result);
+    }
+
+    private static string BuildApiRuntimeSecretKey(string secretName)
+    {
+        return $"Api:{secretName}";
+    }
+
+    
+    
     public override async Task ExecuteAsync(
         DataSourceConfig config,
         IDataPipelineSink sink,
@@ -121,9 +214,8 @@ public class CrowdStrikePlugin : BaseDataSource
 
         Logger.LogStatus($"{Name}: Requesting new auth token", 1);
         
-        
-        var clientId = config.Api.Credentials["ClientId"];
-        var secret = config.Api.Credentials["ClientSecret"];
+        var clientId = config.RuntimeSecrets["Api:ClientId"];
+        var secret = config.RuntimeSecrets["Api:ClientSecret"];
         
         var baseUrl = config.Api.BaseUrl;
 

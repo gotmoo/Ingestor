@@ -3,7 +3,7 @@ using Ingestor.Abstractions.Models;
 
 namespace Ingestor.Core.Secrets;
 
-public static class ApiConfigSecretHydrator
+public static class ConfigSecretHydrator
 {
     public static async Task HydrateAsync(
         DataSourceConfig config,
@@ -13,6 +13,14 @@ public static class ApiConfigSecretHydrator
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(secretResolver);
 
+        await HydrateApiSecretsAsync(config, secretResolver, cancellationToken);
+    }
+
+    private static async Task HydrateApiSecretsAsync(
+        DataSourceConfig config,
+        ISecretResolver secretResolver,
+        CancellationToken cancellationToken)
+    {
         if (config.Api.SecretReferences.Count == 0)
         {
             return;
@@ -20,14 +28,16 @@ public static class ApiConfigSecretHydrator
 
         foreach (var entry in config.Api.SecretReferences)
         {
-            var credentialKey = entry.Key;
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var runtimeKey = BuildApiRuntimeSecretKey(entry.Key);
             var reference = entry.Value;
 
             var request = new SecretRequest
             {
                 Provider = reference.Provider,
                 SourceName = reference.SourceName ?? config.Name,
-                SecretName = reference.SecretName ?? credentialKey,
+                SecretName = reference.SecretName ?? entry.Key,
                 ObjectName = reference.ObjectName
             };
 
@@ -36,10 +46,15 @@ public static class ApiConfigSecretHydrator
             if (string.IsNullOrWhiteSpace(secretValue))
             {
                 throw new InvalidOperationException(
-                    $"Secret could not be resolved for credential '{credentialKey}' on datasource '{config.Name}'.");
+                    $"Secret could not be resolved for runtime secret '{runtimeKey}' on datasource '{config.Name}'.");
             }
 
-            config.Api.Credentials[credentialKey] = secretValue;
+            config.RuntimeSecrets[runtimeKey] = secretValue;
         }
+    }
+
+    private static string BuildApiRuntimeSecretKey(string secretName)
+    {
+        return $"Api:{secretName}";
     }
 }

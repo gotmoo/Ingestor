@@ -9,6 +9,9 @@ public interface IDataSourcePlugin
     string Name { get; }
     PluginManifest Manifest { get; }
 
+    Task<PluginPreparationResult> PrepareAsync(
+        DataSourceConfig config,
+        CancellationToken cancellationToken = default);
     Task ExecuteAsync(
         DataSourceConfig config,
         IDataPipelineSink sink,

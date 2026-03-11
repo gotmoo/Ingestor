@@ -11,10 +11,10 @@ public class DataSourceConfig
     public bool Enabled { get; set; } = true;
 
     // Plugin Configuration
-    public ApiConfig Api { get; set; } = new();
-    public Dictionary<string, string> PluginParameters { get; set; } = new();
     public JsonElement PluginConfiguration { get; set; } = new();
-    
+    public Dictionary<string, string> PluginParameters { get; set; } = new();
+    public ApiConfig Api { get; set; } = new();
+
 
     // Data Processing
     public ProcessingConfig Processing { get; set; } = new();
@@ -24,4 +24,7 @@ public class DataSourceConfig
 
     // Notification settings
     public NotificationConfig Notifications { get; set; } = new();
+
+    // Resolved credentials
+    public Dictionary<string, string> RuntimeSecrets { get; set; } = new();
 }

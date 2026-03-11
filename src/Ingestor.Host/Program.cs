@@ -95,7 +95,7 @@ try
         return 1;
     }
     
-    await ApiConfigSecretHydrator.HydrateAsync(config, secretResolver);
+    await ConfigSecretHydrator.HydrateAsync(config, secretResolver);
     
     Console.WriteLine($"Processing: {config.Name}");
     Console.WriteLine(new string('=', 60));
@@ -110,6 +110,29 @@ try
         logger.LogError($"{config.Name}: Failed to load plugin", ex);
         Console.WriteLine();
         PrintUsage();
+        return 1;
+    }
+
+    PluginPreparationResult preparationResult;
+    try
+    {
+        preparationResult = await plugin.PrepareAsync(config);
+        LogPreparationMessages(logger, config.Name, preparationResult);
+
+        if (preparationResult.HasErrors)
+        {
+            logger.LogStatus(
+                $"{config.Name}: Plugin preparation failed. Execution will not continue.",
+                3);
+
+            return 1;
+        }
+
+        await HydratePluginRuntimeSecretsAsync(config, preparationResult, secretResolver);
+    }
+    catch (Exception ex)
+    {
+        logger.LogError($"{config.Name}: Plugin preparation failed", ex);
         return 1;
     }
 
@@ -136,7 +159,6 @@ try
         logger.LogError($"{config.Name}: Execution failed", ex);
         Console.WriteLine();
         PrintUsage();
-
     }
 
     ResultWriter.PrintResult(result);
@@ -146,12 +168,79 @@ try
 }
 catch (Exception ex)
 {
-
     Console.WriteLine($"\n[FATAL ERROR] {ex.Message}");
     Console.WriteLine(ex.StackTrace);
     Console.WriteLine();
     PrintUsage();
     return 1;
+}
+
+static async Task HydratePluginRuntimeSecretsAsync(
+    DataSourceConfig config,
+    PluginPreparationResult preparationResult,
+    ISecretResolver secretResolver,
+    CancellationToken cancellationToken = default)
+{
+    ArgumentNullException.ThrowIfNull(config);
+    ArgumentNullException.ThrowIfNull(preparationResult);
+    ArgumentNullException.ThrowIfNull(secretResolver);
+
+    foreach (var secretRequirement in preparationResult.RequiredSecrets)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var reference = secretRequirement.Reference;
+        var request = new SecretRequest
+        {
+            Provider = reference.Provider,
+            SourceName = reference.SourceName ?? config.Name,
+            SecretName = reference.SecretName ?? secretRequirement.RuntimeKey,
+            ObjectName = reference.ObjectName
+        };
+
+        var secretValue = await secretResolver.ResolveAsync(request, cancellationToken);
+
+        if (string.IsNullOrWhiteSpace(secretValue))
+        {
+            if (secretRequirement.Required)
+            {
+                throw new InvalidOperationException(
+                    $"Required runtime secret '{secretRequirement.RuntimeKey}' could not be resolved for datasource '{config.Name}'.");
+            }
+
+            continue;
+        }
+
+        config.RuntimeSecrets[secretRequirement.RuntimeKey] = secretValue;
+    }
+}
+
+static void LogPreparationMessages(
+    IIngestionLogger logger,
+    string dataSourceName,
+    PluginPreparationResult preparationResult)
+{
+    foreach (var message in preparationResult.Messages)
+    {
+        var fullMessage = string.IsNullOrWhiteSpace(message.Path)
+            ? $"{dataSourceName}: {message.Message}"
+            : $"{dataSourceName}: {message.Message} (Path: {message.Path})";
+
+        switch (message.Severity)
+        {
+            case PluginValidationSeverity.Info:
+                logger.LogStatus(fullMessage, 1, message.Code);
+                break;
+
+            case PluginValidationSeverity.Warning:
+                logger.LogStatus(fullMessage, 2, message.Code);
+                break;
+
+            case PluginValidationSeverity.Error:
+                logger.LogStatus(fullMessage, 3, message.Code);
+                break;
+        }
+    }
 }
 
 static bool HasHelpSwitch(string[] args)

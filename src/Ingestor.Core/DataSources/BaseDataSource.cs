@@ -26,6 +26,15 @@ public abstract class BaseDataSource : IDataSourcePlugin, IDisposable
         HttpClient = CreateHttpClient(apiConfig);
     }
 
+    public virtual Task<PluginPreparationResult> PrepareAsync(
+        DataSourceConfig config,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return Task.FromResult(new PluginPreparationResult());
+    }
+
     public abstract Task ExecuteAsync(
         DataSourceConfig config,
         IDataPipelineSink sink,

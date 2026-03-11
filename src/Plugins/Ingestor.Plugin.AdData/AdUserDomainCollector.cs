@@ -48,7 +48,7 @@ internal sealed class AdUserDomainCollector
                 $"{_plugin.Name}: Collecting AdUser data from domain '{domain.Domain}' via '{domain.DnsName}'.",
                 1);
 
-            using var connection = _plugin.CreateConnection(domain);
+            using var connection = _plugin.CreateConnection(domain, config);
             var searchBase = string.IsNullOrWhiteSpace(domain.SearchBase)
                 ? AdDataPlugin.DiscoverDefaultNamingContext(connection)
                 : domain.SearchBase;
