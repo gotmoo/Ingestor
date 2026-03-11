@@ -37,10 +37,19 @@
           <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
           <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
         </None>
+        <None Update="DataSources\AdData.json">
+          <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+          <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        </None>
     </ItemGroup>
 
     <ItemGroup>
         <PluginProject Include="$(PluginsRoot)**\Ingestor.Plugin.*.csproj" />
+        <PluginProject Remove="..\Plugins\Ingestor.Plugin.AdData\**" />
+        <PluginProject Remove="..\Plugins\Ingestor.Plugin.AdUser\**" />
+        <PluginProject Remove="..\Plugins\Ingestor.Plugin.CrowdStrike\**" />
+        <PluginProject Remove="..\Plugins\Ingestor.Plugin.CrowdStrikeLocal\**" />
+        <PluginProject Remove="..\Plugins\Ingestor.Plugin.JsonFile\**" />
     </ItemGroup>
 
     <Target Name="BuildPlugins" BeforeTargets="Build">

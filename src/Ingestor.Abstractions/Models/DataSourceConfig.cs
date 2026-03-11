@@ -1,4 +1,6 @@
-﻿namespace Ingestor.Abstractions.Models;
+﻿using System.Text.Json;
+
+namespace Ingestor.Abstractions.Models;
 
 /// <summary>
 /// Configuration for a data source ingestion pipeline
@@ -8,9 +10,11 @@ public class DataSourceConfig
     public string Name { get; set; } = string.Empty;
     public bool Enabled { get; set; } = true;
 
-    // API Configuration
+    // Plugin Configuration
     public ApiConfig Api { get; set; } = new();
     public Dictionary<string, string> PluginParameters { get; set; } = new();
+    public JsonElement PluginConfiguration { get; set; } = new();
+    
 
     // Data Processing
     public ProcessingConfig Processing { get; set; } = new();

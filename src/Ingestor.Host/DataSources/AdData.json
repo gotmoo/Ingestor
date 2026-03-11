@@ -1,0 +1,220 @@
+{
+  "Name": "AdData",
+  "Enabled": true,
+  "PluginConfiguration": {
+    "Domains": [
+      {
+        "Domain": "ANYMOO",
+        "IsRequired": true,
+        "DnsName": "anymoo.com",
+        "SearchBase": "DC=anymoo,DC=com",
+        "LdapPort": 636,
+        "LdapProtocol": "LDAPS",
+        "IgnoreCertificateValidationErrors": true,
+        "Authentication": "DefaultCredentials"
+      },
+      {
+        "Domain": "GA",
+        "IsRequired": false,
+        "DnsName": "ga.local",
+        "SearchBase": "DC=ga,DC=local",
+        "LdapPort": 636,
+        "LdapProtocol": "LDAPS",
+        "IgnoreCertificateValidationErrors": true,
+        "Authentication": "DefaultCredentials"
+      },
+      {
+        "Domain": "OLD",
+        "IsRequired": false,
+        "DnsName": "old.local",
+        "SearchBase": "DC=old,DC=local",
+        "LdapPort": 389,
+        "LdapProtocol": "LDAP",
+        "IgnoreCertificateValidationErrors": true,
+        "Authentication": "ExplicitUser",
+        "SecretReferences": {
+          "UserName": {
+            "Provider": "JsonFile",
+            "SourceName": "AdData",
+            "SecretName": "OldUser"
+          },
+          "UserPassword": {
+            "Provider": "CyberArk",
+            "SourceName": "AdData",
+            "SecretName": "OldUserPassword"
+          }
+        }
+      }
+    ],
+    "AdUser": {
+      "DomainIngestionTable": {
+        "ANYMOO": "ingest_anymoo_users",
+        "GA": "ingest_ga_users"
+      },
+      "LdapFilter": "(&(objectCategory=person)(objectClass=user))",
+      "StagingTable": "AdUsers_loader",
+      "FinalTable": "AdUsers",
+      "MergeProcedure": "merge_AdUsers",
+      "TruncateIngestion": true,
+      "TruncateStaging": true,
+      "RecreateIngestionTable": false,
+      "DefaultProperties": {
+        "objectSid": "string",
+        "sAMAccountName": "string",
+        "userPrincipalName": "string",
+        "distinguishedName": "string",
+        "employeeID": "string",
+        "name": "string",
+        "sn": "string",
+        "givenName": "string",
+        "mail": "string",
+        "homeDirectory": "string",
+        "homeDrive": "string",
+        "msExchHomeServerName": "string",
+        "msExchRecipientTypeDetails": "string",
+        "msExchUserCulture": "string",
+        "employeeType": "string",
+        "physicalDeliveryOfficeName": "string",
+        "manager": "string",
+        "department": "string",
+        "userAccountControl": "int32",
+        "whenCreated": "datetime",
+        "lastLogonTimestamp": "datetime",
+        "pwdLastSet": "datetime"
+      },
+      "CalculatedProperties": {
+        "domain": {
+          "Function": "GetDomain"
+        },
+        "enabled": {
+          "Function": "IsEnabled"
+        },
+        "homedriveServer": {
+          "Function": "GetHomedriveServer"
+        }
+      },
+      "StagingProjection": {
+        "Domain": "[domain]",
+        "Sid": "[objectSid]",
+        "SamAccountName": "[sAMAccountName]",
+        "UserPrincipalName": "[userPrincipalName]",
+        "DistinguishedName": "[distinguishedName]",
+        "EmployeeId": "[employeeID]",
+        "Name": "[name]",
+        "SurName": "[sn]",
+        "GivenName": "[givenName]",
+        "EmailAddress": "[mail]",
+        "Homedirectory": "[homeDirectory]",
+        "Homedrive": "[homeDrive]",
+        "HomedriveServer": "fn_getHomedriveServer [homeDirectory]",
+        "msExchHomeServerName": "[msExchHomeServerName]",
+        "msExchUserCulture": "[msExchUserCulture]",
+        "EmployeeType": "[employeeType]",
+        "PhysicalDeliveryOfficeName": "[physicalDeliveryOfficeName]",
+        "Manager": "[manager]",
+        "Department": "[department]",
+        "Created": "[whenCreated]",
+        "LastLogonDate": "[lastLogonTimestamp]",
+        "PasswordLastSet": "[pwdLastSet]",
+        "Enabled": "[enabled]"
+      },
+      "DomainOverrides": {
+        "GA": {
+          "DomainProperties": {
+            "objectSid": "string",
+            "sAMAccountName": "string",
+            "userPrincipalName": "string",
+            "distinguishedName": "string",
+            "employeeID": "string",
+            "name": "string",
+            "sn": "string",
+            "givenName": "string",
+            "mail": "string",
+            "homeDirectory": "string",
+            "homeDrive": "string",
+            "employeeType": "string",
+            "physicalDeliveryOfficeName": "string",
+            "manager": "string",
+            "department": "string",
+            "userAccountControl": "int32",
+            "whenCreated": "datetime",
+            "lastLogonTimestamp": "datetime",
+            "pwdLastSet": "datetime"
+          }
+        }
+      }
+    },
+    "AdComputer": {
+      "DomainIngestionTable": {
+        "ANYMOO": "ingest_anymoo_computers",
+        "OLD": "ingest_old_computers"
+      },
+      "LdapFilter": "(objectClass=computer)",
+      "StagingTable": "AdComputers_loader",
+      "FinalTable": "AdComputers",
+      "MergeProcedure": "merge_AdComputers",
+      "TruncateIngestion": true,
+      "TruncateStaging": true,
+      "RecreateIngestionTable": false,
+      "DefaultProperties": {
+        "objectSid": "string",
+        "sAMAccountName": "string",
+        "distinguishedName": "string",
+        "name": "string",
+        "operatingSystem": "string",
+        "Description": "string",
+        "userAccountControl": "int32",
+        "whenCreated": "datetime",
+        "lastLogonTimestamp": "datetime",
+        "pwdLastSet": "datetime"
+      },
+      "CalculatedProperties": {
+        "domain": {
+          "Function": "GetDomain"
+        },
+        "enabled": {
+          "Function": "IsEnabled"
+        }
+      },
+      "StagingProjection": {
+        "Domain": "[domain]",
+        "Enabled": "[enabled]",
+        "Sid": "[objectSid]",
+        "SamAccountName": "[sAMAccountName]",
+        "DistinguishedName": "[distinguishedName]",
+        "OperatingSystem": "[operatingSystem]",
+        "Description": "[description]",
+        "Created": "[whenCreated]",
+        "LastLogonDate": "[lastLogonTimestamp]",
+        "PasswordLastSet": "[pwdLastSet]"
+      },
+      "DomainOverrides": {
+      }
+    }
+  },
+  "Api": {
+  },
+  "ApiParameters": {
+  },
+  "Proxy": {
+    "Enabled": false,
+    "Url": "http://zproxy/wpad-zscaler.dat",
+    "UseDefaultCredentials": true
+  },
+  "TimeoutSeconds": 120,
+  "MaxRetries": 3,
+  "Processing": {
+    "ChunkSize": 5000,
+    "FieldTransforms": {
+    },
+    "Sql": {
+    }
+  },
+  "Notifications": {
+    "EmailOnTruncation": false,
+    "EmailOnError": false,
+    "Recipients": [
+      "data-team@yourcompany.com"
+    ]
+  }
+}
