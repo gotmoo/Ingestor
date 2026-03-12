@@ -391,7 +391,7 @@ public abstract class BaseDataSource : IDataSourcePlugin, IDisposable
         DataTable data,
         bool isFirstChunk,
         bool isLastChunk,
-        DateTime? collectedAtUtc = null)
+        DateTime? ingestedAtUtc = null)
     {
         return new DatasetBatch
         {
@@ -411,7 +411,7 @@ public abstract class BaseDataSource : IDataSourcePlugin, IDisposable
                 StringComparer.OrdinalIgnoreCase),
             IsFirstChunk = isFirstChunk,
             IsLastChunk = isLastChunk,
-            CollectedAtUtc = collectedAtUtc
+            IngestedAtUtc = ingestedAtUtc
         };
     }
 

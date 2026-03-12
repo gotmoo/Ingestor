@@ -62,7 +62,7 @@ public class JsonFilePlugin : BaseDataSource
             data: transformedChunk,
             isFirstChunk: true,
             isLastChunk: true,
-            collectedAtUtc: collectedAtUtc);
+            ingestedAtUtc: collectedAtUtc);
 
         await sink.ProcessAsync(batch, cancellationToken);
     }

@@ -314,21 +314,5 @@ internal static class ConfigValidation
         {
             availableColumns.Add(calculatedProperty);
         }
-
-        foreach (var projection in collector.StagingProjection)
-        {
-            foreach (Match match in ProjectionColumnRegex.Matches(projection.Value))
-            {
-                var referencedColumn = match.Groups["column"].Value;
-                if (string.IsNullOrWhiteSpace(referencedColumn))
-                    continue;
-
-                if (!availableColumns.Contains(referencedColumn))
-                {
-                    // errors.Add(
-                    //     $"Collector '{collectorName}' staging projection '{projection.Key}' references missing column '{referencedColumn}' for domain '{domain.Domain}'.");
-                }
-            }
-        }
     }
 }

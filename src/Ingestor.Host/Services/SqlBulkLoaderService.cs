@@ -58,6 +58,12 @@ public class SqlBulkLoaderService
         return await TableExistsAsync(tableName);
     }
 
+    public async Task TruncateTableAsync(string tableName)
+    {
+        _logger.LogStatus($"Truncating {tableName}", 1);
+        await ExecuteNonQueryAsync($"TRUNCATE TABLE [{tableName}]");
+    }
+
     public async Task<List<TruncationWarning>> BulkInsertAsync(
         DataTable data, 
         string tableName, 
@@ -110,50 +116,50 @@ public class SqlBulkLoaderService
     public async Task<List<TruncationWarning>> CopyToStagingAsync(
         string sourceTable,
         string targetTable,
-        Dictionary<string, string> columnMapping,
+        IReadOnlyList<StagingProjectionConfig> projections,
         bool truncateTarget,
         string dataSource)
     {
         _logger.LogStatus($"Copying from {sourceTable} to {targetTable}", 1);
 
-        if (columnMapping.Count == 0)
+        if (projections.Count == 0)
         {
-            throw new InvalidOperationException("Column mapping cannot be empty");
+            throw new InvalidOperationException("Staging projections cannot be empty.");
         }
 
         var targetSchema = await GetTableSchemaAsync(targetTable);
         var truncations =
-            await DetectMappedColumnTruncationsAsync(sourceTable, targetTable, columnMapping, targetSchema, dataSource);
+            await DetectMappedColumnTruncationsAsync(sourceTable, targetTable, projections, targetSchema, dataSource);
 
         if (truncations.Any())
         {
             _logger.LogStatus(
-                $"{targetTable}: {truncations.Count} mapped column(s) require truncation during staging copy",
+                $"{targetTable}: {truncations.Count} projected column(s) require truncation during staging copy",
                 3);
         }
 
         var selectExpressions = new List<string>();
 
-        foreach (var mapping in columnMapping)
+        foreach (var mapping in projections)
         {
-            var sourceColumn = mapping.Key;
-            var targetColumn = mapping.Value;
+
 
             var targetSchemaColumn = targetSchema.FirstOrDefault(c =>
-                string.Equals(c.ColumnName, targetColumn, StringComparison.OrdinalIgnoreCase));
+                string.Equals(c.ColumnName, mapping.StagingColumn, StringComparison.OrdinalIgnoreCase));
 
             if (targetSchemaColumn?.MaxLength is > 0 && IsStringLikeType(targetSchemaColumn.DataType))
             {
                 selectExpressions.Add(
-                    $"LEFT(CONVERT(NVARCHAR(MAX), [{sourceColumn}]), {targetSchemaColumn.MaxLength.Value}) AS [{targetColumn}]");
+                    $"LEFT(CONVERT(NVARCHAR(MAX), {mapping.SqlExpression}), {targetSchemaColumn.MaxLength.Value}) AS [{mapping.StagingColumn}]");
             }
             else
             {
-                selectExpressions.Add($"[{sourceColumn}] AS [{targetColumn}]");
+                selectExpressions.Add(
+                    $"{mapping.SqlExpression} AS [{mapping.StagingColumn}]");
             }
         }
 
-        var targetColumns = string.Join(", ", columnMapping.Values.Select(v => $"[{v}]"));
+        var targetColumns = string.Join(", ", projections.Select(p => $"[{p.StagingColumn}]"));
         var sourceSelect = string.Join(", ", selectExpressions);
 
         var sb = new StringBuilder();
@@ -190,7 +196,7 @@ public class SqlBulkLoaderService
         return truncations;
     }
 
-    public async Task ExecuteMergeAsync(string storedProcedure, string finalTable)
+    public async Task<int> ExecuteMergeAsync(string storedProcedure, string finalTable)
     {
         _logger.LogStatus($"Executing merge: {storedProcedure}", 1);
 
@@ -203,10 +209,12 @@ public class SqlBulkLoaderService
             CommandTimeout = 600
         };
 
-        await command.ExecuteNonQueryAsync();
+        var affectedRows = await command.ExecuteNonQueryAsync();
 
         var count = await GetRecordCountAsync(finalTable);
         _logger.LogStatus($"Merge complete: {count:N0} records in {finalTable}", 1);
+
+        return affectedRows;
     }
 
     private string GenerateCreateTableSql(DataTable data, string tableName, Dictionary<string, string> typeHints)
@@ -412,18 +420,20 @@ public class SqlBulkLoaderService
     private async Task<List<TruncationWarning>> DetectMappedColumnTruncationsAsync(
         string sourceTable,
         string targetTable,
-        Dictionary<string, string> columnMapping,
+        IReadOnlyList<StagingProjectionConfig> projections,
         List<ColumnSchema> targetSchema,
         string dataSource)
     {
-        var applicableMappings = columnMapping
-            .Select(mapping => new
+        var applicableMappings = projections
+            .Select(projection => new
             {
-                SourceColumn = mapping.Key,
-                TargetColumn = mapping.Value,
+                projection.StagingColumn,
+                projection.SqlExpression,
                 TargetSchema = targetSchema.FirstOrDefault(c =>
-                    string.Equals(c.ColumnName, mapping.Value, StringComparison.OrdinalIgnoreCase))
+                    string.Equals(c.ColumnName, projection.StagingColumn, StringComparison.OrdinalIgnoreCase))
             })
+            .Where(x => !string.IsNullOrWhiteSpace(x.StagingColumn))
+            .Where(x => !string.IsNullOrWhiteSpace(x.SqlExpression))
             .Where(x => x.TargetSchema?.MaxLength is > 0 && IsStringLikeType(x.TargetSchema.DataType))
             .ToList();
 
@@ -440,19 +450,19 @@ public class SqlBulkLoaderService
 
             sqlParts.Add($"""
                           SELECT
-                              '{mapping.TargetColumn}' AS ColumnName,
+                              '{mapping.StagingColumn}' AS ColumnName,
                               {maxLength} AS MaxLength,
                               COUNT(*) AS OccurrenceCount,
-                              MAX(LEN(CONVERT(NVARCHAR(MAX), [{mapping.SourceColumn}]))) AS ActualLength,
+                              MAX(LEN(CONVERT(NVARCHAR(MAX), {mapping.SqlExpression}))) AS ActualLength,
                               (
-                                  SELECT TOP (1) CONVERT(NVARCHAR(MAX), src2.[{mapping.SourceColumn}])
+                                  SELECT TOP (1) CONVERT(NVARCHAR(MAX), {mapping.SqlExpression})
                                   FROM [{sourceTable}] src2
-                                  WHERE LEN(CONVERT(NVARCHAR(MAX), src2.[{mapping.SourceColumn}])) > {maxLength}
-                                  ORDER BY LEN(CONVERT(NVARCHAR(MAX), src2.[{mapping.SourceColumn}])) DESC,
-                                           CONVERT(NVARCHAR(MAX), src2.[{mapping.SourceColumn}]) DESC
+                                  WHERE LEN(CONVERT(NVARCHAR(MAX), {mapping.SqlExpression})) > {maxLength}
+                                  ORDER BY LEN(CONVERT(NVARCHAR(MAX), {mapping.SqlExpression})) DESC,
+                                           CONVERT(NVARCHAR(MAX), {mapping.SqlExpression}) DESC
                               ) AS LongestValue
                           FROM [{sourceTable}] src
-                          WHERE LEN(CONVERT(NVARCHAR(MAX), src.[{mapping.SourceColumn}])) > {maxLength}
+                          WHERE LEN(CONVERT(NVARCHAR(MAX), {mapping.SqlExpression})) > {maxLength}
                           """);
         }
 

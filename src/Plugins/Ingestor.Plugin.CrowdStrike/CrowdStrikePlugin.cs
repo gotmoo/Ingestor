@@ -197,7 +197,7 @@ public class CrowdStrikePlugin : BaseDataSource
                 data: transformedChunk,
                 isFirstChunk: isFirstChunk,
                 isLastChunk: isLastChunk,
-                collectedAtUtc: collectedAtUtc);
+                ingestedAtUtc: collectedAtUtc);
 
             await sink.ProcessAsync(batch, cancellationToken);
         }

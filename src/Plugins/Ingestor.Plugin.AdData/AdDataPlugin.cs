@@ -241,7 +241,7 @@ public class AdDataPlugin : BaseDataSource
             data: data,
             isFirstChunk: true,
             isLastChunk: false,
-            collectedAtUtc: DateTime.UtcNow);
+            ingestedAtUtc: DateTime.UtcNow);
 
         batch.IngestionTable = string.Empty;
         batch.StagingTable = collector.StagingTable;
@@ -355,7 +355,7 @@ public class AdDataPlugin : BaseDataSource
             data: CreateCollectorMaintenanceTable(collectorName),
             isFirstChunk: false,
             isLastChunk: true,
-            collectedAtUtc: DateTime.UtcNow);
+            ingestedAtUtc: DateTime.UtcNow);
 
         mergeBatch.IngestionTable = string.Empty;
         mergeBatch.StagingTable = collector.StagingTable;
@@ -448,7 +448,7 @@ public class AdDataPlugin : BaseDataSource
             data: data,
             isFirstChunk: isFirstChunk,
             isLastChunk: isLastChunk,
-            collectedAtUtc: collectedAtUtc);
+            ingestedAtUtc: collectedAtUtc);
 
         batch.IngestionTable = string.IsNullOrWhiteSpace(domain.IngestionTableName)
             ? config.Sql.IngestionTable

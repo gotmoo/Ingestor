@@ -30,5 +30,5 @@ public class DatasetBatch
     public Dictionary<string, FieldTransformConfig> FieldTransforms { get; set; } =
         new(StringComparer.OrdinalIgnoreCase);
 
-    public DateTime? CollectedAtUtc { get; set; }
+    public DateTime? IngestedAtUtc { get; set; }
 }
