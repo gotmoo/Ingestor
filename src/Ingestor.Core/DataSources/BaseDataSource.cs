@@ -311,12 +311,7 @@ public abstract class BaseDataSource : IDataSourcePlugin, IDisposable
         foreach (var obj in objects)
         {
             var row = table.NewRow();
-
-            if (collectedAtUtc.HasValue && table.Columns.Contains("CollectedAt"))
-            {
-                row["CollectedAt"] = collectedAtUtc.Value;
-            }
-
+            
             foreach (var prop in obj)
             {
                 if (table.Columns.Contains(prop.Key))

@@ -306,8 +306,7 @@ internal static class ConfigValidation
 
         var availableColumns = new HashSet<string>(effectivePropertyNames, StringComparer.OrdinalIgnoreCase)
         {
-            "Deleted",
-            "CollectedAtUtc"
+            "Deleted"
         };
 
         foreach (var calculatedProperty in collector.CalculatedProperties.Keys)

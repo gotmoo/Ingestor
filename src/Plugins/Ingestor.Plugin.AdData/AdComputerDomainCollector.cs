@@ -75,6 +75,7 @@ internal sealed class AdComputerDomainCollector
                     config,
                     domain,
                     table,
+                    "Computers",
                     collectedAtUtc,
                     isFirstChunk: isFirstChunk,
                     isLastChunk: false,
@@ -97,6 +98,7 @@ internal sealed class AdComputerDomainCollector
                     config,
                     domain,
                     table,
+                    "Computers",
                     collectedAtUtc,
                     isFirstChunk: isFirstChunk,
                     isLastChunk: false,
@@ -221,7 +223,6 @@ internal sealed class AdComputerDomainCollector
         var row = table.NewRow();
 
         row["Deleted"] = false;
-        row["CollectedAtUtc"] = DateTime.UtcNow;
 
         foreach (var pair in properties)
         {

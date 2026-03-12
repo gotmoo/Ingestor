@@ -102,11 +102,14 @@ public class AdDataPlugin : BaseDataSource
         IDataPipelineSink sink,
         CancellationToken cancellationToken = default)
     {
-        //TODO: Validate configuration, stop on error
-
-
         var options = AdPluginOptions.FromConfig(config);
         ConfigValidation.ValidateConfiguration(Name, options);
+
+        if (sink is not IDataPipelineOperations pipelineOperations)
+        {
+            throw new InvalidOperationException(
+                $"{Name}: The configured pipeline sink does not support staging and merge operations.");
+        }
 
         if (options.Domains.Count == 0)
         {
@@ -115,8 +118,6 @@ public class AdDataPlugin : BaseDataSource
         }
 
         Logger.LogStatus($"{Name}: Starting Active Directory collection for {options.Domains.Count} domain(s).", 1);
-
-        await TruncateStagingTablesAsync(config, options, sink, cancellationToken);
 
         var domainTasks = options.Domains
             .Select(domain => CollectDomainAsync(config, options, domain, sink, cancellationToken))
@@ -138,7 +139,19 @@ public class AdDataPlugin : BaseDataSource
             }
         }
 
-        await MergeCollectorsAsync(config, options, domainResults, sink, cancellationToken);
+        await ExecuteCollectorPipelineAsync(
+            collectorName: "AdUser",
+            collector: options.AdUser,
+            domainResults: domainResults,
+            pipelineOperations: pipelineOperations,
+            cancellationToken: cancellationToken);
+
+        await ExecuteCollectorPipelineAsync(
+            collectorName: "AdComputer",
+            collector: options.AdComputer,
+            domainResults: domainResults,
+            pipelineOperations: pipelineOperations,
+            cancellationToken: cancellationToken);
     }
 
     private async Task<DomainExecutionResult> CollectDomainAsync(
@@ -190,75 +203,6 @@ public class AdDataPlugin : BaseDataSource
         }
     }
 
-    private async Task TruncateStagingTablesAsync(
-        DataSourceConfig config,
-        AdPluginOptions options,
-        IDataPipelineSink sink,
-        CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        Logger.LogStatus($"{Name}: Preparing staging tables before domain collection begins.", 1);
-
-        if (options.AdUser is not null && options.AdUser.TruncateStaging)
-        {
-            await PrepareCollectorStagingAsync(
-                config,
-                collectorName: "AdUser",
-                collector: options.AdUser,
-                cancellationToken: cancellationToken,
-                sink: sink);
-        }
-
-        if (options.AdComputer is not null && options.AdComputer.TruncateStaging)
-        {
-            await PrepareCollectorStagingAsync(
-                config,
-                collectorName: "AdComputer",
-                collector: options.AdComputer,
-                cancellationToken: cancellationToken,
-                sink: sink);
-        }
-    }
-
-    private async Task PrepareCollectorStagingAsync(
-        DataSourceConfig config,
-        string collectorName,
-        AdCollectorConfig collector,
-        IDataPipelineSink sink,
-        CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        Logger.LogStatus(
-            $"{Name}: Truncating staging table '{collector.StagingTable}' for collector '{collectorName}'.",
-            1);
-
-        var data = CreateStagingPreparationTable(collectorName);
-        var batch = CreateBatch(
-            config,
-            datasetName: $"{collectorName}_StagingPreparation",
-            data: data,
-            isFirstChunk: true,
-            isLastChunk: false,
-            ingestedAtUtc: DateTime.UtcNow);
-
-        batch.IngestionTable = string.Empty;
-        batch.StagingTable = collector.StagingTable;
-        batch.FinalTable = collector.FinalTable;
-        batch.MergeStoredProcedure = null;
-        batch.TruncateIngestion = false;
-        batch.TruncateStaging = true;
-        batch.RecreateIngestionTable = false;
-
-        await sink.ProcessAsync(batch, cancellationToken);
-    }
-
-    private static DataTable CreateStagingPreparationTable(string tableName)
-    {
-        return new DataTable(tableName);
-    }
-
     private Task<CollectorExecutionResult> CollectUsersForDomainAsync(
         DataSourceConfig config,
         AdPluginOptions options,
@@ -281,43 +225,18 @@ public class AdDataPlugin : BaseDataSource
         return collector.CollectAsync(config, options, domain, sink, cancellationToken);
     }
 
-    private async Task MergeCollectorsAsync(
-        DataSourceConfig config,
-        AdPluginOptions options,
-        IReadOnlyCollection<DomainExecutionResult> domainResults,
-        IDataPipelineSink sink,
-        CancellationToken cancellationToken)
-    {
-        await MergeCollectorIfEligibleAsync(
-            config,
-            collectorName: "AdUser",
-            collector: options.AdUser,
-            domainResults: domainResults,
-            sink: sink,
-            cancellationToken: cancellationToken);
-
-        await MergeCollectorIfEligibleAsync(
-            config,
-            collectorName: "AdComputer",
-            collector: options.AdComputer,
-            domainResults: domainResults,
-            sink: sink,
-            cancellationToken: cancellationToken);
-    }
-
-    private async Task MergeCollectorIfEligibleAsync(
-        DataSourceConfig config,
+    private async Task ExecuteCollectorPipelineAsync(
         string collectorName,
         AdCollectorConfig? collector,
         IReadOnlyCollection<DomainExecutionResult> domainResults,
-        IDataPipelineSink sink,
+        IDataPipelineOperations pipelineOperations,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
         if (collector is null)
         {
-            Logger.LogStatus($"{Name}: Collector '{collectorName}' is not configured. Merge skipped.", 1);
+            Logger.LogStatus($"{Name}: Collector '{collectorName}' is not configured. Pipeline skipped.", 1);
             return;
         }
 
@@ -327,7 +246,7 @@ public class AdDataPlugin : BaseDataSource
 
         if (participatingResults.Length == 0)
         {
-            Logger.LogStatus($"{Name}: Collector '{collectorName}' has no participating domains. Merge skipped.", 1);
+            Logger.LogStatus($"{Name}: Collector '{collectorName}' has no participating domains. Pipeline skipped.", 1);
             return;
         }
 
@@ -340,37 +259,88 @@ public class AdDataPlugin : BaseDataSource
         if (failedRequiredDomains.Length > 0)
         {
             Logger.LogStatus(
-                $"{Name}: Merge skipped for collector '{collectorName}' because required domain(s) failed: {string.Join(", ", failedRequiredDomains)}.",
+                $"{Name}: Pipeline skipped for collector '{collectorName}' because required domain(s) failed: {string.Join(", ", failedRequiredDomains)}.",
                 1);
             return;
         }
 
+        var successfulResults = participatingResults
+            .Where(result => result.Succeeded)
+            .OrderBy(result => result.Domain, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (successfulResults.Length == 0)
+        {
+            Logger.LogStatus(
+                $"{Name}: Collector '{collectorName}' has no successful participating domains. Pipeline skipped.",
+                1);
+            return;
+        }
+
+        if (collector.TruncateStaging)
+        {
+            await pipelineOperations.TruncateStagingAsync(
+                new StagingTruncationRequest
+                {
+                    PluginName = Name,
+                    DatasetName = collectorName,
+                    StagingTable = collector.StagingTable
+                },
+                cancellationToken);
+        }
+
+        var projections = BuildProjectionMap(collector);
+
+        foreach (var result in successfulResults)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var ingestionTable = collector.DomainIngestionTable[result.Domain];
+
+            Logger.LogStatus(
+                $"{Name}: Projecting ingestion table '{ingestionTable}' into staging table '{collector.StagingTable}' for collector '{collectorName}'.",
+                1);
+
+            await pipelineOperations.ProjectToStagingAsync(
+                new PipelineProjectionRequest
+                {
+                    PluginName = Name,
+                    DatasetName = $"{collectorName}_{result.Domain}",
+                    IngestionTable = ingestionTable,
+                    StagingTable = collector.StagingTable,
+                    Projections = projections
+                },
+                cancellationToken);
+        }
+
         Logger.LogStatus(
-            $"{Name}: All required domains succeeded for collector '{collectorName}'. Executing merge procedure '{collector.MergeProcedure}'.",
+            $"{Name}: Executing merge procedure '{collector.MergeProcedure}' for collector '{collectorName}'.",
             1);
 
-        var mergeBatch = CreateBatch(
-            config,
-            datasetName: $"{collectorName}_Merge",
-            data: CreateCollectorMaintenanceTable(collectorName),
-            isFirstChunk: false,
-            isLastChunk: true,
-            ingestedAtUtc: DateTime.UtcNow);
-
-        mergeBatch.IngestionTable = string.Empty;
-        mergeBatch.StagingTable = collector.StagingTable;
-        mergeBatch.FinalTable = collector.FinalTable;
-        mergeBatch.MergeStoredProcedure = collector.MergeProcedure;
-        mergeBatch.TruncateIngestion = false;
-        mergeBatch.TruncateStaging = false;
-        mergeBatch.RecreateIngestionTable = false;
-
-        await sink.ProcessAsync(mergeBatch, cancellationToken);
+        await pipelineOperations.MergeAsync(
+            new PipelineMergeRequest
+            {
+                PluginName = Name,
+                DatasetName = collectorName,
+                StagingTable = collector.StagingTable,
+                FinalTable = collector.FinalTable,
+                MergeStoredProcedure = collector.MergeProcedure
+            },
+            cancellationToken);
     }
 
-    private static DataTable CreateCollectorMaintenanceTable(string tableName)
+    private static Dictionary<string, List<StagingProjectionConfig>> BuildProjectionMap(AdCollectorConfig collector)
     {
-        return new DataTable(tableName);
+        return new Dictionary<string, List<StagingProjectionConfig>>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["default"] = collector.StagingProjection
+                .Select(projection => new StagingProjectionConfig
+                {
+                    StagingColumn = projection.Key,
+                    SqlExpression = projection.Value
+                })
+                .ToList()
+        };
     }
 
     internal LdapConnection CreateConnection(AdDomainConfig domain, DataSourceConfig config)
@@ -437,18 +407,19 @@ public class AdDataPlugin : BaseDataSource
         DataSourceConfig config,
         AdDomainConfig domain,
         DataTable data,
-        DateTime collectedAtUtc,
+        string collectorName,
+        DateTime ingestedAtUtc,
         bool isFirstChunk,
         bool isLastChunk,
         bool enableMerge)
     {
         var batch = CreateBatch(
             config,
-            datasetName: $"AdUser_{domain.Domain}",
+            datasetName: $"{config.Name}_{domain.Domain}_{collectorName}",
             data: data,
             isFirstChunk: isFirstChunk,
             isLastChunk: isLastChunk,
-            ingestedAtUtc: collectedAtUtc);
+            ingestedAtUtc: ingestedAtUtc);
 
         batch.IngestionTable = string.IsNullOrWhiteSpace(domain.IngestionTableName)
             ? config.Sql.IngestionTable
