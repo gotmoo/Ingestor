@@ -1,5 +1,6 @@
 ﻿using System.Data;
 using System.Text;
+using System.Text.RegularExpressions;
 using Ingestor.Abstractions.Interfaces;
 using Ingestor.Abstractions.Models;
 using Microsoft.Data.SqlClient;
@@ -126,9 +127,23 @@ public class SqlBulkLoaderService
             throw new InvalidOperationException("Staging projections cannot be empty.");
         }
 
+        var sourceSchema = await GetTableSchemaAsync(sourceTable);
         var targetSchema = await GetTableSchemaAsync(targetTable);
-        var truncations =
-            await DetectMappedColumnTruncationsAsync(sourceTable, targetTable, projections, targetSchema, dataSource);
+
+        var applicableProjections = FilterApplicableProjections(sourceTable, projections, sourceSchema);
+
+        if (applicableProjections.Count == 0)
+        {
+            throw new InvalidOperationException(
+                $"No staging projections from '{sourceTable}' can be applied to '{targetTable}' because all require missing ingestion columns.");
+        }
+
+        var truncations = await DetectMappedColumnTruncationsAsync(
+            sourceTable,
+            targetTable,
+            applicableProjections,
+            targetSchema,
+            dataSource);
 
         if (truncations.Any())
         {
@@ -139,10 +154,8 @@ public class SqlBulkLoaderService
 
         var selectExpressions = new List<string>();
 
-        foreach (var mapping in projections)
+        foreach (var mapping in applicableProjections)
         {
-
-
             var targetSchemaColumn = targetSchema.FirstOrDefault(c =>
                 string.Equals(c.ColumnName, mapping.StagingColumn, StringComparison.OrdinalIgnoreCase));
 
@@ -158,7 +171,7 @@ public class SqlBulkLoaderService
             }
         }
 
-        var targetColumns = string.Join(", ", projections.Select(p => $"[{p.StagingColumn}]"));
+        var targetColumns = string.Join(", ", applicableProjections.Select(p => $"[{p.StagingColumn}]"));
         var sourceSelect = string.Join(", ", selectExpressions);
 
         var sb = new StringBuilder();
@@ -502,6 +515,69 @@ public class SqlBulkLoaderService
         }
 
         return warnings;
+    }
+
+    private List<StagingProjectionConfig> FilterApplicableProjections(
+        string sourceTable,
+        IReadOnlyList<StagingProjectionConfig> projections,
+        IReadOnlyCollection<ColumnSchema> sourceSchema)
+    {
+        var availableColumns = sourceSchema
+            .Select(column => column.ColumnName)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var applicable = new List<StagingProjectionConfig>();
+
+        foreach (var projection in projections)
+        {
+            if (string.IsNullOrWhiteSpace(projection.StagingColumn) ||
+                string.IsNullOrWhiteSpace(projection.SqlExpression))
+            {
+                continue;
+            }
+
+            var referencedColumns = GetReferencedColumns(projection.SqlExpression);
+            var missingColumns = referencedColumns
+                .Where(column => !availableColumns.Contains(column))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
+            if (missingColumns.Length > 0)
+            {
+                _logger.LogStatus(
+                    $"Skipping staging projection for [{projection.StagingColumn}] from {sourceTable}",
+                    2,
+                    $"Missing ingestion column(s): {string.Join(", ", missingColumns)}; expression: {projection.SqlExpression}");
+                continue;
+            }
+
+            applicable.Add(projection);
+        }
+
+        return applicable;
+    }
+
+    private static IReadOnlyList<string> GetReferencedColumns(string sqlExpression)
+    {
+        if (string.IsNullOrWhiteSpace(sqlExpression))
+        {
+            return [];
+        }
+
+        var matches = Regex.Matches(sqlExpression, @"(?<!\.)\[(?<name>[^\]]+)\]");
+        var columns = new List<string>();
+
+        foreach (Match match in matches)
+        {
+            var columnName = match.Groups["name"].Value.Trim();
+
+            if (!string.IsNullOrWhiteSpace(columnName))
+            {
+                columns.Add(columnName);
+            }
+        }
+
+        return columns;
     }
 
     private static bool IsStringLikeType(string sqlType)
