@@ -1,9 +1,6 @@
 ﻿using System.Data;
-using System.DirectoryServices.ActiveDirectory;
-using System.Net;
 using System.DirectoryServices.Protocols;
-using System.Globalization;
-using System.Security.Principal;
+using System.Net;
 using Ingestor.Abstractions.Attributes;
 using Ingestor.Abstractions.Interfaces;
 using Ingestor.Abstractions.Models;
@@ -15,7 +12,18 @@ namespace Ingestor.Plugin.AdData;
 [DataSourcePlugin("AdData")]
 public class AdDataPlugin : BaseDataSource
 {
-    private static readonly Dictionary<string, string> SearchFilters = new();
+    private static readonly AdCollectorDefinition UserCollectorDefinition = new(
+        CollectorName: "AdUser",
+        DatasetName: "Users",
+        TableName: "AdUser",
+        Selector: options => options.AdUser);
+
+    private static readonly AdCollectorDefinition ComputerCollectorDefinition = new(
+        CollectorName: "AdComputer",
+        DatasetName: "Computers",
+        TableName: "AdComputer",
+        Selector: options => options.AdComputer);
+
     public override string Name => "AdData";
 
     public override PluginManifest Manifest => new()
@@ -212,6 +220,7 @@ public class AdDataPlugin : BaseDataSource
             cancellationToken.ThrowIfCancellationRequested();
 
             var userResult = await CollectUsersForDomainAsync(config, options, domain, sink, cancellationToken);
+
             collectorResults.Add(userResult);
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -252,7 +261,7 @@ public class AdDataPlugin : BaseDataSource
         IDataPipelineSink sink,
         CancellationToken cancellationToken)
     {
-        var collector = new AdUserDomainCollector(this, Logger);
+        var collector = new AdDomainCollector(this, Logger, UserCollectorDefinition);
         return collector.CollectAsync(config, options, domain, sink, cancellationToken);
     }
 
@@ -263,7 +272,7 @@ public class AdDataPlugin : BaseDataSource
         IDataPipelineSink sink,
         CancellationToken cancellationToken)
     {
-        var collector = new AdComputerDomainCollector(this, Logger);
+        var collector = new AdDomainCollector(this, Logger, ComputerCollectorDefinition);
         return collector.CollectAsync(config, options, domain, sink, cancellationToken);
     }
 
@@ -385,100 +394,7 @@ public class AdDataPlugin : BaseDataSource
         };
     }
 
-    public LdapConnection GetLocalConnection(string dnsDomain)
-    {
-        try
-        {
-            // Create the context for the domain
-            DirectoryContext context = new DirectoryContext(DirectoryContextType.Domain, dnsDomain);
-            
-            // 1. Correct Method: FindOne
-            // Using LocatorOptions.WriteableRequired is common, but 
-            // the default 'FindOne' is site-aware on Windows.
-            DomainController dc = DomainController.FindOne(context);
-            
-            Console.WriteLine($"Connected to: {dc.Name} (Site: {dc.SiteName})");
-
-            // 2. Setup the LDAP identifier using the FQDN of the discovered DC
-            LdapDirectoryIdentifier identifier = new LdapDirectoryIdentifier(dc.Name, 636);;
-
-            // 3. Pass 'null' for credentials to use the Context of the running process/user
-            // AuthType.Negotiate is key for Kerberos/NTLM pass-through
-            LdapConnection connection = new LdapConnection(identifier, null, AuthType.Negotiate);
-
-            connection.SessionOptions.SecureSocketLayer = true;
-            
-            // 4. Bind to authenticate
-            connection.Bind();
-
-            return connection;
-        }
-        catch (ActiveDirectoryObjectNotFoundException)
-        {
-            throw new Exception($"No Domain Controller found for {dnsDomain}. Check DNS or Site coverage.");
-        }
-    }
-
-    internal LdapConnection CreateConnection(AdDomainConfig domain, DataSourceConfig config)
-    {
-        // var identifier = new LdapDirectoryIdentifier(
-        //     domain.DnsName,
-        //     domain.Port ?? (domain.UseSsl ? 636 : 389),
-        //     fullyQualifiedDnsHostName: true,
-        //     connectionless: false);
-
-        NetworkCredential credential;
-        AuthType authType;
-
-        if (string.IsNullOrWhiteSpace(domain.Username))
-        {
-            credential = CredentialCache.DefaultNetworkCredentials;
-            authType = AuthType.Negotiate;
-        }
-        else
-        {
-            var userName = config.RuntimeSecrets[$"{Name}:Domains:{domain.Domain}:UserName"];
-            var userPassword = config.RuntimeSecrets[$"{Name}:Domains:{domain.Domain}:UserPassword"];
-
-            credential = new NetworkCredential(userName, userPassword ?? string.Empty);
-            authType = AuthType.Negotiate;
-        }
-
-        //var connection = new LdapConnection(identifier, credential, authType);
-        var connection = GetLocalConnection(domain.DnsName);
-        connection.SessionOptions.ProtocolVersion = 3;
-        connection.SessionOptions.ReferralChasing = ReferralChasingOptions.All;
-
-        if (domain.UseSsl)
-        {
-            connection.SessionOptions.SecureSocketLayer = true;
-        }
-
-        connection.Bind();
-        return connection;
-    }
-
-    internal static string DiscoverDefaultNamingContext(LdapConnection connection)
-    {
-        var request = new SearchRequest(
-            null,
-            "(objectClass=*)",
-            SearchScope.Base,
-            "defaultNamingContext");
-
-        var response = (SearchResponse)connection.SendRequest(request);
-
-        if (response.Entries.Count == 0 ||
-            !response.Entries[0].Attributes.Contains("defaultNamingContext") ||
-            response.Entries[0].Attributes["defaultNamingContext"].Count == 0)
-        {
-            throw new InvalidOperationException("Unable to discover defaultNamingContext from RootDSE.");
-        }
-
-        return response.Entries[0].Attributes["defaultNamingContext"][0]?.ToString()
-               ?? throw new InvalidOperationException("RootDSE defaultNamingContext was empty.");
-    }
-
+    
 
     internal DatasetBatch CreateAdBatch(
         DataSourceConfig config,

@@ -69,7 +69,7 @@ internal static class AdPropertyConverter
         {
             string text => text,
             byte[] bytes => Convert.ToHexString(bytes),
-            _ => rawValue.ToString() ?? string.Empty
+            _ => rawValue?.ToString() ?? string.Empty
         };
     }
 
@@ -135,7 +135,7 @@ internal static class AdPropertyConverter
     {
         if (TryGetRawValue(entry, "msExchHomeServerName", out var homeServerRaw))
         {
-            var rawValue = homeServerRaw.ToString();
+            var rawValue = homeServerRaw?.ToString();
             if (!string.IsNullOrWhiteSpace(rawValue))
                 return GetServerNameFromDn(rawValue);
         }

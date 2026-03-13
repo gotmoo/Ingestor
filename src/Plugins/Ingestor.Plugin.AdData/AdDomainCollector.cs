@@ -6,40 +6,27 @@ using Ingestor.Plugin.AdData.Models;
 
 namespace Ingestor.Plugin.AdData;
 
-internal abstract class AdDomainCollectorBase
+internal sealed class AdDomainCollector
 {
-    private readonly AdDataPlugin _plugin;
-    private readonly IIngestionLogger _logger;
+    private readonly Func<AdPluginOptions, AdCollectorConfig?> _collectorSelector;
 
-    protected AdDomainCollectorBase(AdDataPlugin plugin, IIngestionLogger logger)
+    public AdDomainCollector(AdDataPlugin plugin, IIngestionLogger logger, AdCollectorDefinition definition)
     {
-        _plugin = plugin;
-        _logger = logger;
+        Plugin = plugin;
+        Logger = logger;
+        CollectorName = definition.CollectorName;
+        DatasetName = definition.DatasetName;
+        TableName = definition.TableName;
+        _collectorSelector = definition.Selector;
     }
 
-    protected AdDataPlugin Plugin => _plugin;
-    protected IIngestionLogger Logger => _logger;
+    private AdDataPlugin Plugin { get; }
+    private IIngestionLogger Logger { get; }
+    private string CollectorName { get; }
+    private string DatasetName { get; }
+    private string TableName { get; }
 
-    protected abstract string CollectorName { get; }
-    protected abstract string DatasetName { get; }
-    protected abstract string TableName { get; }
-
-    protected abstract AdCollectorConfig? GetCollectorConfig(AdPluginOptions options);
-
-    protected virtual Type ResolveCollectorCalculatedPropertyType(string functionName)
-    {
-        throw new InvalidOperationException(
-            $"Unsupported calculated property function '{functionName}' for {CollectorName}.");
-    }
-
-    protected virtual object EvaluateCollectorCalculatedProperty(
-        string functionName,
-        AdDomainConfig domain,
-        SearchResultEntry entry)
-    {
-        throw new InvalidOperationException(
-            $"Unsupported calculated property function '{functionName}' for {CollectorName}.");
-    }
+    private AdCollectorConfig? GetCollectorConfig(AdPluginOptions options) => _collectorSelector(options);
 
     public async Task<CollectorExecutionResult> CollectAsync(
         DataSourceConfig config,
@@ -217,14 +204,16 @@ internal abstract class AdDomainCollectorBase
 
         foreach (var calculatedProperty in collector.CalculatedProperties)
         {
-            row[calculatedProperty.Key] =
-                EvaluateCalculatedProperty(calculatedProperty.Value.Function, domain, entry);
+            row[calculatedProperty.Key] = EvaluateCalculatedProperty(
+                calculatedProperty.Value.Function,
+                domain,
+                entry);
         }
 
         table.Rows.Add(row);
     }
 
-    private Dictionary<string, AdPropertyDefinition> ResolveEffectiveProperties(
+    private static Dictionary<string, AdPropertyDefinition> ResolveEffectiveProperties(
         AdCollectorConfig collector,
         AdDomainConfig domain)
     {
@@ -241,7 +230,7 @@ internal abstract class AdDomainCollectorBase
             StringComparer.OrdinalIgnoreCase);
     }
 
-    private Type ResolveCalculatedPropertyType(string functionName)
+    private static Type ResolveCalculatedPropertyType(string functionName)
     {
         return functionName switch
         {
@@ -250,11 +239,12 @@ internal abstract class AdDomainCollectorBase
             "GetCollectionTime" => typeof(DateTime),
             "GetHomedriveServer" => typeof(string),
             "GetMailboxLocation" => typeof(string),
-            _ => ResolveCollectorCalculatedPropertyType(functionName)
+            _ => throw new InvalidOperationException(
+                $"Unsupported calculated property function '{functionName}'.")
         };
     }
 
-    private object EvaluateCalculatedProperty(
+    private static object EvaluateCalculatedProperty(
         string functionName,
         AdDomainConfig domain,
         SearchResultEntry entry)
@@ -263,9 +253,11 @@ internal abstract class AdDomainCollectorBase
         {
             "GetDomain" => domain.Domain,
             "IsEnabled" => EvaluateIsEnabled(entry),
+            "GetCollectionTime" => DateTime.UtcNow,
             "GetHomedriveServer" => AdPropertyConverter.GetHomedriveServer(entry) ,
             "GetMailboxLocation" => AdPropertyConverter.GetMailboxLocation(entry) ?? (object)DBNull.Value,
-            _ => EvaluateCollectorCalculatedProperty(functionName, domain, entry)
+            _ => throw new InvalidOperationException(
+                $"Unsupported calculated property function '{functionName}'.")
         };
     }
 
@@ -275,3 +267,9 @@ internal abstract class AdDomainCollectorBase
         return enabled.HasValue ? enabled.Value : DBNull.Value;
     }
 }
+
+internal sealed record AdCollectorDefinition(
+    string CollectorName,
+    string DatasetName,
+    string TableName,
+    Func<AdPluginOptions, AdCollectorConfig?> Selector);
