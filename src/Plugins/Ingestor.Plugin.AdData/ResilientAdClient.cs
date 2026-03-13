@@ -38,7 +38,7 @@ internal sealed class ResilientAdClient : IDisposable
         var identifier = new LdapDirectoryIdentifier(_server, _port);
         _connection = new LdapConnection(identifier, _credential, _authType);
         _connection.SessionOptions.ProtocolVersion = 3;
-        _connection.SessionOptions.ReferralChasing = ReferralChasingOptions.All;
+        _connection.SessionOptions.ReferralChasing = ReferralChasingOptions.None;
 
         if (_useSsl)
         {
@@ -101,7 +101,11 @@ internal sealed class ResilientAdClient : IDisposable
             EnsureConnected();
 
             var request = new SearchRequest(searchBase, ldapFilter, SearchScope.Subtree, attributes);
-            var pageControl = new PageResultRequestControl(1000) { Cookie = cookie };
+            var pageControl = new PageResultRequestControl(1000)
+            {
+                Cookie = cookie,
+                IsCritical = true
+            };
             request.Controls.Add(pageControl);
 
             SearchResponse response;
