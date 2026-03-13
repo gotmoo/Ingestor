@@ -1,9 +1,9 @@
 ﻿using System.Data;
+using System.DirectoryServices.ActiveDirectory;
+using System.Net;
 using System.DirectoryServices.Protocols;
 using System.Globalization;
-using System.Net;
 using System.Security.Principal;
-using System.Text.Json.Nodes;
 using Ingestor.Abstractions.Attributes;
 using Ingestor.Abstractions.Interfaces;
 using Ingestor.Abstractions.Models;
@@ -30,6 +30,48 @@ public class AdDataPlugin : BaseDataSource
     {
     }
 
+    internal ResilientAdClient CreateClient(AdDomainConfig domain, DataSourceConfig config)
+    {
+        NetworkCredential? credential;
+        AuthType authType;
+
+        switch (domain.Authentication.Trim())
+        {
+            case "DefaultCredentials":
+                credential = CredentialCache.DefaultNetworkCredentials;
+                authType = AuthType.Negotiate;
+                break;
+
+            case "ExplicitUser":
+            {
+                var userName = config.RuntimeSecrets[$"{Name}:Domains:{domain.Domain}:UserName"];
+                var userPassword = config.RuntimeSecrets[$"{Name}:Domains:{domain.Domain}:UserPassword"];
+                credential = new NetworkCredential(userName, userPassword ?? string.Empty);
+                authType = AuthType.Negotiate;
+                break;
+            }
+
+            case "Anonymous":
+                credential = null;
+                authType = AuthType.Anonymous;
+                break;
+
+            default:
+                throw new InvalidOperationException(
+                    $"{Name}: Unsupported authentication mode '{domain.Authentication}' for domain '{domain.Domain}'.");
+        }
+
+        return new ResilientAdClient(
+            server: domain.DnsName,
+            port: domain.LdapPort,
+            useSsl: domain.UseSsl,
+            ignoreCertificateValidationErrors: domain.IgnoreCertificateValidationErrors,
+            credential: credential,
+            authType: authType);
+    }
+
+    
+    
     public override Task<PluginPreparationResult> PrepareAsync(
         DataSourceConfig config,
         CancellationToken cancellationToken = default)
@@ -343,13 +385,47 @@ public class AdDataPlugin : BaseDataSource
         };
     }
 
+    public LdapConnection GetLocalConnection(string dnsDomain)
+    {
+        try
+        {
+            // Create the context for the domain
+            DirectoryContext context = new DirectoryContext(DirectoryContextType.Domain, dnsDomain);
+            
+            // 1. Correct Method: FindOne
+            // Using LocatorOptions.WriteableRequired is common, but 
+            // the default 'FindOne' is site-aware on Windows.
+            DomainController dc = DomainController.FindOne(context);
+            
+            Console.WriteLine($"Connected to: {dc.Name} (Site: {dc.SiteName})");
+
+            // 2. Setup the LDAP identifier using the FQDN of the discovered DC
+            LdapDirectoryIdentifier identifier = new LdapDirectoryIdentifier(dc.Name, 636);;
+
+            // 3. Pass 'null' for credentials to use the Context of the running process/user
+            // AuthType.Negotiate is key for Kerberos/NTLM pass-through
+            LdapConnection connection = new LdapConnection(identifier, null, AuthType.Negotiate);
+
+            connection.SessionOptions.SecureSocketLayer = true;
+            
+            // 4. Bind to authenticate
+            connection.Bind();
+
+            return connection;
+        }
+        catch (ActiveDirectoryObjectNotFoundException)
+        {
+            throw new Exception($"No Domain Controller found for {dnsDomain}. Check DNS or Site coverage.");
+        }
+    }
+
     internal LdapConnection CreateConnection(AdDomainConfig domain, DataSourceConfig config)
     {
-        var identifier = new LdapDirectoryIdentifier(
-            domain.DnsName,
-            domain.Port ?? (domain.UseSsl ? 636 : 389),
-            fullyQualifiedDnsHostName: true,
-            connectionless: false);
+        // var identifier = new LdapDirectoryIdentifier(
+        //     domain.DnsName,
+        //     domain.Port ?? (domain.UseSsl ? 636 : 389),
+        //     fullyQualifiedDnsHostName: true,
+        //     connectionless: false);
 
         NetworkCredential credential;
         AuthType authType;
@@ -363,12 +439,13 @@ public class AdDataPlugin : BaseDataSource
         {
             var userName = config.RuntimeSecrets[$"{Name}:Domains:{domain.Domain}:UserName"];
             var userPassword = config.RuntimeSecrets[$"{Name}:Domains:{domain.Domain}:UserPassword"];
-            
+
             credential = new NetworkCredential(userName, userPassword ?? string.Empty);
             authType = AuthType.Negotiate;
         }
 
-        var connection = new LdapConnection(identifier, credential, authType);
+        //var connection = new LdapConnection(identifier, credential, authType);
+        var connection = GetLocalConnection(domain.DnsName);
         connection.SessionOptions.ProtocolVersion = 3;
         connection.SessionOptions.ReferralChasing = ReferralChasingOptions.All;
 
@@ -444,7 +521,7 @@ public class AdDataPlugin : BaseDataSource
     {
         return (typeName ?? "string").Trim().ToLowerInvariant() switch
         {
-            "string" => typeof(string),
+            "string" or "exchangeserver" => typeof(string),
             "datetime" => typeof(DateTime),
             "datetimeoffset" => typeof(DateTimeOffset),
             "bool" or "boolean" => typeof(bool),
@@ -458,197 +535,4 @@ public class AdDataPlugin : BaseDataSource
         };
     }
 
-    internal static object ReadAttributeValue(SearchResultEntry entry, string attributeName, string? configuredTypeName)
-    {
-        if (!entry.Attributes.Contains(attributeName) || entry.Attributes[attributeName].Count == 0)
-            return DBNull.Value;
-
-        if (attributeName.Equals("objectSid", StringComparison.OrdinalIgnoreCase))
-        {
-            var sid = GetSid(entry);
-            return sid ?? (object)DBNull.Value;
-        }
-
-        var rawValue = entry.Attributes[attributeName][0];
-        var typeName = (configuredTypeName ?? "string").Trim().ToLowerInvariant();
-
-        return typeName switch
-        {
-            "datetime" => ConvertToDateTime(attributeName, rawValue),
-            "datetimeoffset" => ConvertToDateTimeOffset(attributeName, rawValue),
-            "bool" or "boolean" => ConvertToBoolean(rawValue),
-            "int16" or "short" => ConvertToInt16(rawValue),
-            "int32" or "int" => ConvertToInt32(rawValue),
-            "int64" or "long" => ConvertToInt64(attributeName, rawValue),
-            "guid" => ConvertToGuid(rawValue),
-            "double" => ConvertToDouble(rawValue),
-            "decimal" => ConvertToDecimal(rawValue),
-            _ => ConvertToStringValue(rawValue)
-        };
-    }
-
-    internal static object ConvertToStringValue(object? rawValue)
-    {
-        return rawValue switch
-        {
-            null => DBNull.Value,
-            byte[] bytes => Convert.ToHexString(bytes),
-            _ => rawValue.ToString() is { Length: > 0 } text ? text : DBNull.Value
-        };
-    }
-
-    internal static object ConvertToDateTime(string attributeName, object? rawValue)
-    {
-        if (rawValue is null)
-            return DBNull.Value;
-
-        if (attributeName.Equals("lastLogonTimestamp", StringComparison.OrdinalIgnoreCase) ||
-            attributeName.Equals("pwdLastSet", StringComparison.OrdinalIgnoreCase) ||
-            attributeName.Equals("lastLogon", StringComparison.OrdinalIgnoreCase) ||
-            attributeName.Equals("lastLogoff", StringComparison.OrdinalIgnoreCase) ||
-            attributeName.Equals("badPasswordTime", StringComparison.OrdinalIgnoreCase))
-        {
-            var fileTime = ParseInt64(rawValue);
-            if (fileTime is null || fileTime <= 0)
-                return DBNull.Value;
-
-            try
-            {
-                return DateTime.FromFileTimeUtc(fileTime.Value);
-            }
-            catch
-            {
-                return DBNull.Value;
-            }
-        }
-
-        if (rawValue is DateTime dateTime)
-            return dateTime;
-
-        var text = rawValue.ToString();
-        if (string.IsNullOrWhiteSpace(text))
-            return DBNull.Value;
-
-        if (DateTime.TryParse(
-                text,
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
-                out var parsed))
-        {
-            return parsed;
-        }
-
-        return DBNull.Value;
-    }
-
-    internal static object ConvertToDateTimeOffset(string attributeName, object? rawValue)
-    {
-        var dateTime = ConvertToDateTime(attributeName, rawValue);
-        return dateTime is DateTime parsed
-            ? new DateTimeOffset(DateTime.SpecifyKind(parsed, DateTimeKind.Utc))
-            : DBNull.Value;
-    }
-
-    internal static object ConvertToBoolean(object? rawValue)
-    {
-        if (rawValue is null)
-            return DBNull.Value;
-
-        if (rawValue is bool boolean)
-            return boolean;
-
-        var text = rawValue.ToString();
-        if (bool.TryParse(text, out var parsedBool))
-            return parsedBool;
-
-        if (int.TryParse(text, out var parsedInt))
-            return parsedInt != 0;
-
-        return DBNull.Value;
-    }
-
-    internal static object ConvertToInt16(object? rawValue)
-    {
-        var value = ParseInt64(rawValue);
-        return value is null || value < short.MinValue || value > short.MaxValue
-            ? DBNull.Value
-            : (short)value.Value;
-    }
-
-    internal static object ConvertToInt32(object? rawValue)
-    {
-        var value = ParseInt64(rawValue);
-        return value is null || value < int.MinValue || value > int.MaxValue
-            ? DBNull.Value
-            : (int)value.Value;
-    }
-
-    internal static object ConvertToInt64(string attributeName, object? rawValue)
-    {
-        if (attributeName.Equals("objectSid", StringComparison.OrdinalIgnoreCase))
-            return DBNull.Value;
-
-        var value = ParseInt64(rawValue);
-        return value ?? (object)DBNull.Value;
-    }
-
-    internal static object ConvertToGuid(object? rawValue)
-    {
-        if (rawValue is Guid guid)
-            return guid;
-
-        if (rawValue is byte[] bytes && bytes.Length == 16)
-            return new Guid(bytes);
-
-        var text = rawValue?.ToString();
-        return Guid.TryParse(text, out var parsed)
-            ? parsed
-            : DBNull.Value;
-    }
-
-    internal static object ConvertToDouble(object? rawValue)
-    {
-        if (rawValue is null)
-            return DBNull.Value;
-
-        var text = rawValue.ToString();
-        return double.TryParse(text, NumberStyles.Any, CultureInfo.InvariantCulture, out var parsed)
-            ? parsed
-            : DBNull.Value;
-    }
-
-    internal static object ConvertToDecimal(object? rawValue)
-    {
-        if (rawValue is null)
-            return DBNull.Value;
-
-        var text = rawValue.ToString();
-        return decimal.TryParse(text, NumberStyles.Any, CultureInfo.InvariantCulture, out var parsed)
-            ? parsed
-            : DBNull.Value;
-    }
-
-    internal static long? ParseInt64(object? rawValue)
-    {
-        if (rawValue is null)
-            return null;
-
-        return rawValue switch
-        {
-            long longValue => longValue,
-            int intValue => intValue,
-            short shortValue => shortValue,
-            byte byteValue => byteValue,
-            _ => long.TryParse(rawValue.ToString(), out var parsed) ? parsed : null
-        };
-    }
-
-    internal static string? GetSid(SearchResultEntry entry)
-    {
-        if (!entry.Attributes.Contains("objectSid") || entry.Attributes["objectSid"].Count == 0)
-            return null;
-
-        var bytes = entry.Attributes["objectSid"][0] as byte[];
-        return bytes is null ? null : new SecurityIdentifier(bytes, 0).Value;
-    }
 }

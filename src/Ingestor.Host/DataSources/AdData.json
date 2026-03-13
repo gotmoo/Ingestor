@@ -8,8 +8,8 @@
         "IsRequired": true,
         "DnsName": "anymoo.com",
         "SearchBase": "DC=anymoo,DC=com",
-        "LdapPort": 636,
-        "LdapProtocol": "LDAPS",
+        "LdapPort": 389,
+        "LdapProtocol": "LDAP",
         "IgnoreCertificateValidationErrors": true,
         "Authentication": "DefaultCredentials"
       },
@@ -48,8 +48,7 @@
     ],
     "AdUser": {
       "DomainIngestionTable": {
-        "ANYMOO": "ingest_anymoo_users",
-        "GA": "ingest_ga_users"
+        "ANYMOO": "ingest_anymoo_users"
       },
       "LdapFilter": "(&(objectCategory=person)(objectClass=user))",
       "StagingTable": "AdUsers_loader",
@@ -146,8 +145,7 @@
     },
     "AdComputer": {
       "DomainIngestionTable": {
-        "ANYMOO": "ingest_anymoo_computers",
-        "OLD": "ingest_old_computers"
+        "ANYMOO": "ingest_anymoo_computers"
       },
       "LdapFilter": "(objectClass=computer)",
       "StagingTable": "AdComputers_loader",
@@ -162,7 +160,7 @@
         "distinguishedName": "string",
         "name": "string",
         "operatingSystem": "string",
-        "Description": "string",
+        "description": "string",
         "userAccountControl": "int32",
         "whenCreated": "datetime",
         "lastLogonTimestamp": "datetime",
