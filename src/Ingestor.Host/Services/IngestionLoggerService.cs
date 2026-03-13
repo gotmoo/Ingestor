@@ -9,10 +9,9 @@ public class IngestionLoggerService : IIngestionLogger
     private readonly string _connectionString;
     public Guid RequestId { get; }
 
-    public IngestionLoggerService(string sqlInstance, string database, Guid? requestId = null)
+    public IngestionLoggerService(string connectionString, Guid? requestId = null)
     {
-        _connectionString =
-            $"Data Source={sqlInstance};Database={database};Integrated Security=True;TrustServerCertificate=True;";
+        _connectionString = connectionString;
         RequestId = requestId ?? Guid.NewGuid();
     }
 

@@ -14,10 +14,9 @@ public class SqlBulkLoaderService
     private readonly string _connectionString;
     private readonly IIngestionLogger _logger;
 
-    public SqlBulkLoaderService(string sqlInstance, string database, IIngestionLogger logger)
+    public SqlBulkLoaderService(string connectionString, IIngestionLogger logger)
     {
-        _connectionString =
-            $"Data Source={sqlInstance};Database={database};Integrated Security=True;TrustServerCertificate=True;";
+        _connectionString = connectionString;
         _logger = logger;
     }
 

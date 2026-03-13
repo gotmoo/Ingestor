@@ -23,28 +23,23 @@ try
         .AddJsonFile("appsettings.json", optional: false)
         .AddJsonFile("secrets.json", optional: true)
         .Build();
-
-    var sqlInstance = configuration["Database:SqlInstance"]
-        ?? throw new InvalidOperationException("Database:SqlInstance not configured");
-
-    var database = configuration["Database:Database"]
-        ?? throw new InvalidOperationException("Database:Database not configured");
-
+    var connectionString = configuration["Database:ConnectionString"] ??
+                           throw new InvalidOperationException("Database:ConnectionString not configured");
     var dataSourcesPath = configuration["DataSourcesConfigPath"] ?? "DataSources";
     var pluginsPath = configuration["PluginsPath"] ?? "Plugins";
 
     var requestId = ParseRequestId(args);
     var (hasDataSource, specificDataSource) = ParseDataSourceName(args);
 
-    var logger = new IngestionLoggerService(sqlInstance, database, requestId);
-    var sqlLoader = new SqlBulkLoaderService(sqlInstance, database, logger);
+    var logger = new IngestionLoggerService(connectionString, requestId);
+    var sqlLoader = new SqlBulkLoaderService(connectionString, logger);
 
     var pluginCatalog = new PluginCatalog();
     var pluginLoader = new PluginLoader();
-    
+
     var secretOptions = new SecretResolverOptions();
     configuration.GetSection("Secrets").Bind(secretOptions);
-    
+
     var secretProviders = new List<ISecretProvider>
     {
         new JsonFileSecretProvider(Path.Combine(Directory.GetCurrentDirectory(), secretOptions.JsonFilePath)),
@@ -72,7 +67,6 @@ try
 
     if (string.IsNullOrWhiteSpace(specificDataSource))
     {
-        
         logger.LogStatus(
             "Provided data source was empty",
             3,
@@ -94,9 +88,9 @@ try
         PrintUsage();
         return 1;
     }
-    
+
     await ConfigSecretHydrator.HydrateAsync(config, secretResolver);
-    
+
     Console.WriteLine($"Processing: {config.Name}");
     Console.WriteLine(new string('=', 60));
 
@@ -254,7 +248,7 @@ static Guid ParseRequestId(string[] args)
 {
     var requestIdArg = args
         .FirstOrDefault(a => a.StartsWith("--request-id=", StringComparison.OrdinalIgnoreCase)
-                          || a.StartsWith("-r=", StringComparison.OrdinalIgnoreCase))
+                             || a.StartsWith("-r=", StringComparison.OrdinalIgnoreCase))
         ?.Trim();
 
     if (requestIdArg != null)
@@ -273,7 +267,7 @@ static (bool HasDataSourceSwitch, string? DataSourceName) ParseDataSourceName(st
 {
     var sourceArg = args
         .FirstOrDefault(a => a.StartsWith("--source=", StringComparison.OrdinalIgnoreCase)
-                          || a.StartsWith("-s=", StringComparison.OrdinalIgnoreCase))
+                             || a.StartsWith("-s=", StringComparison.OrdinalIgnoreCase))
         ?.Trim();
 
     if (sourceArg == null)
