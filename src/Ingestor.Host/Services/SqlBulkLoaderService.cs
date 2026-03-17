@@ -65,8 +65,8 @@ public class SqlBulkLoaderService
     }
 
     public async Task<List<TruncationWarning>> BulkInsertAsync(
-        DataTable data, 
-        string tableName, 
+        DataTable data,
+        string tableName,
         bool truncateFirst,
         string dataSource = "Ingestion")
     {
@@ -216,10 +216,8 @@ public class SqlBulkLoaderService
         await connection.OpenAsync();
 
         var commandText = $"EXEC [dbo].[{storedProcedure}]";
-        await using var command = new SqlCommand(commandText, connection)
-        {
-            CommandTimeout = 600
-        };
+        await using var command = new SqlCommand(commandText, connection);
+        command.CommandTimeout = 600;
 
         var affectedRows = await command.ExecuteNonQueryAsync();
 
@@ -227,6 +225,201 @@ public class SqlBulkLoaderService
         _logger.LogStatus($"Merge complete: {count:N0} records in {finalTable}", 1);
 
         return affectedRows;
+    }
+
+    public async Task<int> ExecuteProcedureAsync(
+        string schemaName,
+        string procedureName,
+        int commandTimeoutSeconds = 600,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(schemaName))
+            throw new InvalidOperationException("Schema name is required.");
+
+        if (string.IsNullOrWhiteSpace(procedureName))
+            throw new InvalidOperationException("Procedure name is required.");
+
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+
+        var commandText = $"EXEC [{schemaName}].[{procedureName}]";
+        await using var command = new SqlCommand(commandText, connection);
+        command.CommandTimeout = commandTimeoutSeconds;
+
+        return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<T>> QueryProcedureAsync<T>(
+        string schemaName,
+        string procedureName,
+        Func<IDataRecord, T> map,
+        int commandTimeoutSeconds = 600,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(schemaName))
+            throw new InvalidOperationException("Schema name is required.");
+
+        if (string.IsNullOrWhiteSpace(procedureName))
+            throw new InvalidOperationException("Procedure name is required.");
+
+        ArgumentNullException.ThrowIfNull(map);
+
+        var results = new List<T>();
+
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+
+        var commandText = $"EXEC [{schemaName}].[{procedureName}]";
+        await using var command = new SqlCommand(commandText, connection);
+        command.CommandTimeout = commandTimeoutSeconds;
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            results.Add(map(reader));
+        }
+
+        return results;
+    }
+    public async Task<int> UpdateRowsAsync(
+        string targetTable,
+        DataTable data,
+        IReadOnlyList<string> matchColumns,
+        IReadOnlyList<string> updateColumns,
+        int commandTimeoutSeconds = 600,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(targetTable))
+            throw new InvalidOperationException("Target table is required.");
+
+        if (data.Rows.Count == 0)
+            return 0;
+
+        if (matchColumns.Count == 0)
+            throw new InvalidOperationException("At least one match column is required.");
+
+        if (updateColumns.Count == 0)
+            throw new InvalidOperationException("At least one update column is required.");
+
+        var tempTableName = $"#upd_{Guid.NewGuid():N}";
+        var schema = await GetTableSchemaAsync(targetTable);
+        var schemaByName = schema.ToDictionary(s => s.ColumnName, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var columnName in matchColumns.Concat(updateColumns).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!data.Columns.Contains(columnName))
+                throw new InvalidOperationException($"Update data is missing required column '{columnName}'.");
+
+            if (!schemaByName.ContainsKey(columnName))
+                throw new InvalidOperationException($"Target table '{targetTable}' does not contain column '{columnName}'.");
+        }
+
+        var createTempSql = BuildCreateTempTableSql(tempTableName, data, schemaByName, matchColumns, updateColumns);
+        var joinPredicate = string.Join(
+            " AND ",
+            matchColumns.Select(column =>
+                $"((target.[{column}] = src.[{column}]) OR (target.[{column}] IS NULL AND src.[{column}] IS NULL))"));
+
+        var setClause = string.Join(
+            ", ",
+            updateColumns.Select(column => $"target.[{column}] = src.[{column}]"));
+
+        var updateSql = $"""
+            UPDATE target
+            SET {setClause}
+            FROM [{targetTable}] target
+            INNER JOIN [{tempTableName}] src
+                ON {joinPredicate};
+            SELECT @@ROWCOUNT;
+            """;
+
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+
+        await using (var createCommand = new SqlCommand(createTempSql, connection))
+        {
+            createCommand.CommandTimeout = commandTimeoutSeconds;
+            await createCommand.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        using (var bulkCopy = new SqlBulkCopy(connection))
+        {
+            bulkCopy.DestinationTableName = tempTableName;
+            bulkCopy.BatchSize = 10000;
+            bulkCopy.BulkCopyTimeout = commandTimeoutSeconds;
+
+            foreach (DataColumn column in data.Columns)
+            {
+                if (matchColumns.Contains(column.ColumnName, StringComparer.OrdinalIgnoreCase) ||
+                    updateColumns.Contains(column.ColumnName, StringComparer.OrdinalIgnoreCase))
+                {
+                    bulkCopy.ColumnMappings.Add(column.ColumnName, column.ColumnName);
+                }
+            }
+
+            await bulkCopy.WriteToServerAsync(data, cancellationToken);
+        }
+
+        await using var updateCommand = new SqlCommand(updateSql, connection);
+        updateCommand.CommandTimeout = commandTimeoutSeconds;
+
+        var result = await updateCommand.ExecuteScalarAsync(cancellationToken);
+        return result is null or DBNull ? 0 : Convert.ToInt32(result);
+    }
+
+    private string BuildCreateTempTableSql(
+        string tempTableName,
+        DataTable data,
+        IReadOnlyDictionary<string, ColumnSchema> schemaByName,
+        IReadOnlyList<string> matchColumns,
+        IReadOnlyList<string> updateColumns)
+    {
+        var allColumns = matchColumns
+            .Concat(updateColumns)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var columnDefinitions = new List<string>();
+
+        foreach (var columnName in allColumns)
+        {
+            var schemaColumn = schemaByName[columnName];
+            var sqlType = ToSqlColumnDefinition(schemaColumn);
+            columnDefinitions.Add($"[{columnName}] {sqlType} NULL");
+        }
+
+        return $"""
+            CREATE TABLE [{tempTableName}]
+            (
+                {string.Join(",\n    ", columnDefinitions)}
+            );
+            """;
+    }
+
+    private static string ToSqlColumnDefinition(ColumnSchema column)
+    {
+        return column.DataType.ToUpperInvariant() switch
+        {
+            "varchar" => column.MaxLength is null or >= int.MaxValue ? "VARCHAR(MAX)" : $"VARCHAR({column.MaxLength.Value})",
+            "nvarchar" => column.MaxLength is null or >= int.MaxValue ? "NVARCHAR(MAX)" : $"NVARCHAR({column.MaxLength.Value})",
+            "char" => column.MaxLength is null ? "CHAR(1)" : $"CHAR({column.MaxLength.Value})",
+            "nchar" => column.MaxLength is null ? "NCHAR(1)" : $"NCHAR({column.MaxLength.Value})",
+            "int" => "INT",
+            "bigint" => "BIGINT",
+            "bit" => "BIT",
+            "uniqueidentifier" => "UNIQUEIDENTIFIER",
+            "datetime" => "DATETIME",
+            "datetime2" => "DATETIME2",
+            "date" => "DATE",
+            "time" => "TIME",
+            "float" => "FLOAT",
+            "real" => "REAL",
+            "decimal" => "DECIMAL(38, 10)",
+            "numeric" => "NUMERIC(38, 10)",
+            "money" => "MONEY",
+            "smallmoney" => "SMALLMONEY",
+            _ => "NVARCHAR(MAX)"
+        };
     }
 
     private string GenerateCreateTableSql(DataTable data, string tableName, Dictionary<string, string> typeHints)
@@ -360,7 +553,7 @@ public class SqlBulkLoaderService
         }
 
         schema.ForEach(s => s.MaxLength = s.MaxLength == -1 ? int.MaxValue : s.MaxLength);
-        
+
         return schema;
     }
 
@@ -420,7 +613,7 @@ public class SqlBulkLoaderService
                 var schemaColumn = schema.FirstOrDefault(s =>
                     string.Equals(s.ColumnName, column.ColumnName, StringComparison.OrdinalIgnoreCase));
 
-                if (schemaColumn?.MaxLength != null  && row[column] is string value &&
+                if (schemaColumn?.MaxLength != null && row[column] is string value &&
                     value.Length > schemaColumn.MaxLength.Value)
                 {
                     row[column] = value[..schemaColumn.MaxLength.Value];
@@ -485,10 +678,8 @@ public class SqlBulkLoaderService
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
 
-        await using var command = new SqlCommand(sql, connection)
-        {
-            CommandTimeout = 600
-        };
+        await using var command = new SqlCommand(sql, connection);
+        command.CommandTimeout = 600;
 
         await using var reader = await command.ExecuteReaderAsync();
         while (await reader.ReadAsync())

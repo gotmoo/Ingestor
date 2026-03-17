@@ -163,6 +163,89 @@ public class SqlPipelineSink : IDataPipelineSink, IDataPipelineOperations
         _result.RecordsInFinalTable = await _logger.GetFinalRecordCountAsync(request.FinalTable);
     }
 
+    public async Task ExecuteProcedureAsync(
+        PipelineRunProcedure request,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (string.IsNullOrWhiteSpace(request.ProcedureName))
+        {
+            throw new InvalidOperationException("ProcedureName is required.");
+        }
+
+        _logger.LogStatus(
+            $"{request.PluginName}.{request.DatasetName}: Executing procedure [{request.SchemaName}].[{request.ProcedureName}]",
+            1);
+
+        var affectedRows = await _sqlLoader.ExecuteProcedureAsync(
+            request.SchemaName,
+            request.ProcedureName,
+            request.CommandTimeoutSeconds,
+            cancellationToken);
+
+        _logger.LogStatus(
+            $"{request.PluginName}.{request.DatasetName}: Procedure '{request.ProcedureName}' affected {affectedRows:N0} row(s)",
+            1);
+    }
+
+    public async Task<IReadOnlyList<T>> QueryProcedureAsync<T>(
+        PipelineQueryProcedure request,
+        Func<IDataRecord, T> map,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(map);
+
+        if (string.IsNullOrWhiteSpace(request.ProcedureName))
+        {
+            throw new InvalidOperationException("ProcedureName is required.");
+        }
+
+        _logger.LogStatus(
+            $"{request.PluginName}.{request.DatasetName}: Querying procedure [{request.SchemaName}].[{request.ProcedureName}]",
+            1);
+
+        var results = await _sqlLoader.QueryProcedureAsync(
+            request.SchemaName,
+            request.ProcedureName,
+            map,
+            request.CommandTimeoutSeconds,
+            cancellationToken);
+
+        _logger.LogStatus(
+            $"{request.PluginName}.{request.DatasetName}: Procedure '{request.ProcedureName}' returned {results.Count:N0} row(s)",
+            1);
+
+        return results;
+    }
+    public async Task UpdateRowsAsync(
+        PipelineUpdateRowsRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (string.IsNullOrWhiteSpace(request.TargetTable))
+        {
+            throw new InvalidOperationException("TargetTable is required.");
+        }
+
+        var updatedRows = await _sqlLoader.UpdateRowsAsync(
+            request.TargetTable,
+            request.Data,
+            request.MatchColumns,
+            request.UpdateColumns,
+            request.CommandTimeoutSeconds,
+            cancellationToken);
+
+        _logger.LogStatus(
+            $"{request.PluginName}.{request.DatasetName}: Updated {updatedRows:N0} row(s) in {request.TargetTable}",
+            1);
+    }
+
     private static void EnsureIngestedAtUtc(DatasetBatch batch)
     {
         if (!batch.Data.Columns.Contains(IngestedAtUtcColumnName))

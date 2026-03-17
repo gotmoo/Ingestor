@@ -1,4 +1,5 @@
-﻿using Ingestor.Abstractions.Models;
+﻿using System.Data;
+using Ingestor.Abstractions.Models;
 
 namespace Ingestor.Abstractions.Interfaces;
 
@@ -17,5 +18,17 @@ public interface IDataPipelineOperations
 
     Task MergeAsync(
         PipelineMergeRequest request,
+        CancellationToken cancellationToken = default);
+    Task ExecuteProcedureAsync(
+        PipelineRunProcedure request,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<T>> QueryProcedureAsync<T>(
+        PipelineQueryProcedure request,
+        Func<IDataRecord, T> map,
+        CancellationToken cancellationToken = default);
+    
+    Task UpdateRowsAsync(
+        PipelineUpdateRowsRequest request,
         CancellationToken cancellationToken = default);
 }

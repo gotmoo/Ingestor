@@ -1,0 +1,66 @@
+{
+  "Name": "AdGroupMembers",
+  "Enabled": true,
+  "PluginConfiguration": {
+    "Domains": [
+      {
+        "Domain": "ANYMOO",
+        "IsRequired": true,
+        "DnsName": "anymoo.com",
+        "SearchBase": "DC=anymoo,DC=com",
+        "LdapPort": 389,
+        "LdapProtocol": "LDAP",
+        "IgnoreCertificateValidationErrors": true,
+        "Authentication": "DefaultCredentials"
+      }
+    ],
+    "DaasMembers": {
+      "LdapFilter": "(&(objectCategory=group)(groupType:1.2.840.113556.1.4.803:=2147483648)(sAMAccountName=group*))",
+      "IngestionTable": "DaasGroupMembers_loader",
+      "FinalTable": "DaasGroupMembers",
+      "UserResolveProcedure": "resolve_DaasGroupMembers",
+      "MergeProcedure": "merge_DaasGroupMembers",
+      "TruncateIngestion": true,
+      "RecreateIngestionTable": false,
+      "DefaultProperties": {
+        "sAMAccountName": "string",
+        "distinguishedName": "string",
+        "members": "string",
+        "name": "string"
+      },
+      "CalculatedProperties": {
+        "User": {
+          "Function": "GetUserName"
+        },
+        "DN": {
+          "Function": "GetUserDn"
+        }
+      }
+    }
+  },
+  "Api": {
+  },
+  "ApiParameters": {
+  },
+  "Proxy": {
+    "Enabled": false,
+    "Url": "http://zproxy/wpad-zscaler.dat",
+    "UseDefaultCredentials": true
+  },
+  "TimeoutSeconds": 120,
+  "MaxRetries": 3,
+  "Processing": {
+    "ChunkSize": 5000,
+    "FieldTransforms": {
+    },
+    "Sql": {
+    }
+  },
+  "Notifications": {
+    "EmailOnTruncation": false,
+    "EmailOnError": false,
+    "Recipients": [
+      "data-team@yourcompany.com"
+    ]
+  }
+}
