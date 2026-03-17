@@ -81,7 +81,8 @@ internal sealed class CollectGroupMembers
             string[] attributes =
             [
                 "sAMAccountName",
-                "member"
+                "name",
+                "member;range=0-*"
             ];
 
             await foreach (var groupEntry in client.SearchWithRetryAsync(
@@ -275,73 +276,68 @@ internal sealed class CollectGroupMembers
     }
 
     private async IAsyncEnumerable<string> GetAllMembersAsync(
-        ResilientAdClient client,
-        SearchResultEntry groupEntry,
-        [System.Runtime.CompilerServices.EnumeratorCancellation]
-        CancellationToken cancellationToken)
+    ResilientAdClient client,
+    SearchResultEntry groupEntry,
+    [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+{
+    cancellationToken.ThrowIfCancellationRequested();
+
+    // Find whatever the server called the member attribute (member, member;range=0-999, etc.)
+    var currentAttributeName = groupEntry.Attributes.AttributeNames
+        .Cast<string>()
+        .FirstOrDefault(name => name.StartsWith("member", StringComparison.OrdinalIgnoreCase));
+
+    if (string.IsNullOrWhiteSpace(currentAttributeName))
+        yield break;
+
+    var currentEntry = groupEntry;
+    var groupDn = groupEntry.DistinguishedName;
+
+    while (true)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var memberAttributeName = groupEntry.Attributes.AttributeNames
-            .Cast<string>()
-            .FirstOrDefault(name => name.StartsWith("member", StringComparison.OrdinalIgnoreCase));
+        // Yield members from current attribute
+        if (currentEntry.Attributes.Contains(currentAttributeName))
+        {
+            foreach (var value in currentEntry.Attributes[currentAttributeName])
+            {
+                var memberDn = AdPropertyConverter.GetMemberString(value); //
+                if (!string.IsNullOrWhiteSpace(memberDn))
+                    yield return memberDn;
+            }
+        }
 
-        if (string.IsNullOrWhiteSpace(memberAttributeName))
+        // If it's NOT a range, or it's the LAST range (ends with *), we are done
+        if (!currentAttributeName.Contains(";range=", StringComparison.OrdinalIgnoreCase) ||
+            currentAttributeName.EndsWith("*", StringComparison.OrdinalIgnoreCase))
+        {
+            yield break;
+        }
+
+        // Parse the end of the current range
+        var dashIndex = currentAttributeName.LastIndexOf('-');
+        if (dashIndex < 0 || !int.TryParse(currentAttributeName[(dashIndex + 1)..], out var lastIndex))
             yield break;
 
-        var currentEntry = groupEntry;
-        var currentAttributeName = memberAttributeName;
-        var groupDn = groupEntry.DistinguishedName;
+        // Request next range
+        var nextRangeAttribute = $"member;range={lastIndex + 1}-*";
+        var request = new SearchRequest(groupDn, "(objectClass=*)", SearchScope.Base, nextRangeAttribute);
 
-        while (true)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
+        var response = client.SendSearchRequest(request); //
+        if (response.Entries.Count == 0) yield break;
 
-            if (currentEntry.Attributes.Contains(currentAttributeName))
-            {
-                foreach (var value in currentEntry.Attributes[currentAttributeName])
-                {
-                    var memberDn = AdPropertyConverter.GetMemberString(value);
-                    if (!string.IsNullOrWhiteSpace(memberDn))
-                        yield return memberDn;
-                }
-            }
+        currentEntry = response.Entries[0];
+        
+        // Update the name for the NEXT loop iteration
+        currentAttributeName = currentEntry.Attributes.AttributeNames
+            .Cast<string>()
+            .FirstOrDefault(name => name.StartsWith("member", StringComparison.OrdinalIgnoreCase))
+            ?? string.Empty;
 
-            if (!currentAttributeName.Contains(";range=", StringComparison.OrdinalIgnoreCase) ||
-                currentAttributeName.EndsWith("*", StringComparison.OrdinalIgnoreCase))
-            {
-                yield break;
-            }
-
-            var dashIndex = currentAttributeName.LastIndexOf('-');
-            if (dashIndex < 0)
-                yield break;
-
-            if (!int.TryParse(currentAttributeName[(dashIndex + 1)..], out var lastIndex))
-                yield break;
-
-            var nextRangeAttribute = $"member;range={lastIndex + 1}-*";
-            var request = new SearchRequest(
-                groupDn,
-                "(objectClass=*)",
-                SearchScope.Base,
-                nextRangeAttribute);
-
-            var response = client.SendSearchRequest(request);
-            if (response.Entries.Count == 0)
-                yield break;
-
-            currentEntry = response.Entries[0];
-            currentAttributeName = currentEntry.Attributes.AttributeNames
-                                       .Cast<string>()
-                                       .FirstOrDefault(name =>
-                                           name.StartsWith("member", StringComparison.OrdinalIgnoreCase))
-                                   ?? string.Empty;
-
-            if (string.IsNullOrWhiteSpace(currentAttributeName))
-                yield break;
-        }
+        if (string.IsNullOrWhiteSpace(currentAttributeName)) yield break;
     }
+}
 
     private async Task FlushBatchAsync(
         DataSourceConfig config,
